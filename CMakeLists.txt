@@ -110,6 +110,9 @@ target_link_libraries(onlyarchitect_core PUBLIC
 # CLI Binary
 add_executable(onlyarchitect cli/main.cpp)
 target_link_libraries(onlyarchitect PRIVATE onlyarchitect_core)
+if (WIN32)
+    target_sources(onlyarchitect PRIVATE packaging/windows/onlyarchitect.rc)
+endif()
 
 # Tests Binary
 add_executable(test_onlyarchitect tests/test_repo.cpp)
@@ -241,6 +244,7 @@ target_link_libraries(onlyarchitect_gui_core PUBLIC
 add_executable(onlyarchitect-gui gui/main.cpp)
 target_link_libraries(onlyarchitect-gui PRIVATE onlyarchitect_gui_core)
 if (WIN32)
+    target_sources(onlyarchitect-gui PRIVATE packaging/windows/onlyarchitect.rc)
     set_target_properties(onlyarchitect-gui PROPERTIES WIN32_EXECUTABLE TRUE)
 endif()
 add_custom_command(TARGET onlyarchitect-gui POST_BUILD
@@ -288,6 +292,9 @@ add_executable(onlyarchitect-server
 )
 target_include_directories(onlyarchitect-server PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/gui)
 target_link_libraries(onlyarchitect-server PRIVATE onlyarchitect_core Qt6::Network)
+if (WIN32)
+    target_sources(onlyarchitect-server PRIVATE packaging/windows/onlyarchitect.rc)
+endif()
 
 add_executable(test_team_sync
     tests/test_team_sync.cpp

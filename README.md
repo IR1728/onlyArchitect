@@ -56,7 +56,7 @@ Haz clic en el botón de tu sistema operativo para descargar directamente la úl
 * **Modelado UML 2.x Completo (14 tipos de diagrama):** Clases, Interfaces, Componentes, Paquetes, Despliegue, Estructura Compuesta, Objetos, Casos de Uso, Secuencia (con lifelines, barras de activación y fragmentos combinados), Actividad, Máquina de Estados, Comunicación, Tiempos e Interacción.
 * **Compatibilidad nativa `.qea`, `.eap` / `.eapx` y XMI 2.5.1:**
   * Motor SQLite transaccional sobre un esquema *clean-room* mínimo de **15 tablas núcleo** interoperable con repositorios `.qea`.
-  * Migración automática de repositorios legados MS Access (`.eapx` / `.eap`) a `.qea` mediante `mdbtools` opcional del sistema (`sudo apt install mdbtools` en Linux / `brew install mdbtools` en macOS).
+  * Migración automática de repositorios legados MS Access (`.eapx` / `.eap`) a `.qea` mediante `mdbtools` (ya incluido dentro de los instaladores oficiales de Windows, macOS y Linux; si compilas desde fuente usa `sudo apt install mdbtools` o `brew install mdbtools`).
   * Importación y exportación **XMI 2.1 / 2.5.1** con preservación de GUIDs, estereotipos y protecciones anti-XXE / XML-DoS.
 * **Editor Gráfico Interactivo (Material Design 3 / Nord):**
   * Lienzo `QGraphicsScene` con zoom (10 % – 400 %), ajuste a rejilla, 8 asas de redimensión, selección por marco, arrastrar desde el explorador/toolbox y **Undo/Redo** completo por diagrama.

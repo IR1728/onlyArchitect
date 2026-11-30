@@ -60,35 +60,76 @@ struct CmdOutput {
 };
 
 #ifdef _WIN32
-// Quotes an argument according to Win32 CreateProcess / CommandLineToArgvW rules (no cmd.exe shell!).
-std::string win32QuoteArg(const std::string& arg) {
-    if (!arg.empty() && arg.find_first_of(" \t\n\v\"") == std::string::npos) {
+std::wstring utf8ToWide(const std::string& utf8) {
+    if (utf8.empty()) return {};
+    const int len = MultiByteToWideChar(CP_UTF8, 0, utf8.data(), static_cast<int>(utf8.size()), nullptr, 0);
+    if (len <= 0) return {};
+    std::wstring wide(static_cast<size_t>(len), L'\0');
+    MultiByteToWideChar(CP_UTF8, 0, utf8.data(), static_cast<int>(utf8.size()), wide.data(), len);
+    return wide;
+}
+
+std::string wideToUtf8(const std::wstring& wide) {
+    if (wide.empty()) return {};
+    const int len = WideCharToMultiByte(CP_UTF8, 0, wide.data(), static_cast<int>(wide.size()), nullptr, 0, nullptr, nullptr);
+    if (len <= 0) return {};
+    std::string utf8(static_cast<size_t>(len), '\0');
+    WideCharToMultiByte(CP_UTF8, 0, wide.data(), static_cast<int>(wide.size()), utf8.data(), len, nullptr, nullptr);
+    return utf8;
+}
+
+fs::path utf8ToPath(const std::string& utf8) {
+    return fs::path(utf8ToWide(utf8));
+}
+
+std::string pathToUtf8(const fs::path& p) {
+    return wideToUtf8(p.wstring());
+}
+
+bool hasNonAscii(const std::string& s) {
+    for (unsigned char c : s) {
+        if (c >= 0x80) return true;
+    }
+    return false;
+}
+
+// Quotes an argument according to Win32 CreateProcessW / CommandLineToArgvW rules (no cmd.exe shell!).
+std::wstring win32QuoteArgW(const std::wstring& arg) {
+    if (!arg.empty() && arg.find_first_of(L" \t\n\v\"") == std::wstring::npos) {
         return arg;
     }
-    std::string out = "\"";
+    std::wstring out = L"\"";
     for (size_t i = 0; i < arg.size(); ++i) {
         size_t backslashes = 0;
-        while (i < arg.size() && arg[i] == '\\') {
+        while (i < arg.size() && arg[i] == L'\\') {
             ++backslashes;
             ++i;
         }
         if (i == arg.size()) {
-            out.append(backslashes * 2, '\\');
-        } else if (arg[i] == '"') {
-            out.append(backslashes * 2 + 1, '\\');
-            out.push_back('"');
+            out.append(backslashes * 2, L'\\');
+        } else if (arg[i] == L'"') {
+            out.append(backslashes * 2 + 1, L'\\');
+            out.push_back(L'"');
         } else {
-            out.append(backslashes, '\\');
+            out.append(backslashes, L'\\');
             out.push_back(arg[i]);
         }
     }
-    out.push_back('"');
+    out.push_back(L'"');
     return out;
+}
+#else
+fs::path utf8ToPath(const std::string& utf8) {
+    return fs::path(utf8);
+}
+
+std::string pathToUtf8(const fs::path& p) {
+    return p.string();
 }
 #endif
 
-// Launches a subprocess directly (execvp on POSIX, CreateProcessA on Windows) WITHOUT invoking
-// /bin/sh or cmd.exe, eliminating OS command injection even for adversarial filenames.
+// Launches a subprocess directly (execvp on POSIX, CreateProcessW on Windows) WITHOUT invoking
+// /bin/sh or cmd.exe, eliminating OS command injection even for adversarial or Unicode filenames.
 CmdOutput execProcess(const std::string& exe, const std::vector<std::string>& args,
                       const std::string& ldPath = "", bool silenceStderr = false) {
     CmdOutput res;
@@ -104,26 +145,26 @@ CmdOutput execProcess(const std::string& exe, const std::vector<std::string>& ar
 
     HANDLE nulHandle = INVALID_HANDLE_VALUE;
     if (silenceStderr) {
-        nulHandle = CreateFileA("NUL", GENERIC_WRITE, FILE_SHARE_WRITE, &sa, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+        nulHandle = CreateFileW(L"NUL", GENERIC_WRITE, FILE_SHARE_WRITE, &sa, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
     }
 
-    STARTUPINFOA si{};
+    STARTUPINFOW si{};
     si.cb = sizeof(si);
     si.dwFlags = STARTF_USESTDHANDLES;
     si.hStdOutput = writePipe;
     si.hStdError = (silenceStderr && nulHandle != INVALID_HANDLE_VALUE) ? nulHandle : GetStdHandle(STD_ERROR_HANDLE);
     si.hStdInput = GetStdHandle(STD_INPUT_HANDLE);
 
-    std::string cmdLine = win32QuoteArg(exe);
+    std::wstring cmdLine = win32QuoteArgW(utf8ToWide(exe));
     for (const auto& a : args) {
-        cmdLine.push_back(' ');
-        cmdLine += win32QuoteArg(a);
+        cmdLine.push_back(L' ');
+        cmdLine += win32QuoteArgW(utf8ToWide(a));
     }
-    std::vector<char> mutableCmd(cmdLine.begin(), cmdLine.end());
-    mutableCmd.push_back('\0');
+    std::vector<wchar_t> mutableCmd(cmdLine.begin(), cmdLine.end());
+    mutableCmd.push_back(L'\0');
 
     PROCESS_INFORMATION pi{};
-    const BOOL ok = CreateProcessA(nullptr, mutableCmd.data(), nullptr, nullptr, TRUE,
+    const BOOL ok = CreateProcessW(nullptr, mutableCmd.data(), nullptr, nullptr, TRUE,
                                    CREATE_NO_WINDOW, nullptr, nullptr, &si, &pi);
     CloseHandle(writePipe);
     if (nulHandle != INVALID_HANDLE_VALUE) CloseHandle(nulHandle);
@@ -242,35 +283,51 @@ MdbToolsPaths locateMdbTools() {
 #else
     constexpr const char* kBinSuffix = "";
 #endif
+    std::error_code ec;
+    const fs::path exeDir = executableDir();
+
+    // 1. Prefer mdbtools bundled directly beside the executable (Windows Setup/Portable, macOS .app, Linux AppImage)
+    if (!exeDir.empty()) {
+        const fs::path directSchema = exeDir / (std::string("mdb-schema") + kBinSuffix);
+        if (fs::exists(directSchema, ec)) {
+            MdbToolsPaths p;
+            p.schemaBin = pathToUtf8(directSchema);
+            p.tablesBin = pathToUtf8(exeDir / (std::string("mdb-tables") + kBinSuffix));
+            p.exportBin = pathToUtf8(exeDir / (std::string("mdb-export") + kBinSuffix));
+            if (probeMdbSchema(p.schemaBin, "")) {
+                p.valid = true;
+                return p;
+            }
+        }
+    }
+
     std::vector<fs::path> candidateDirs;
 #ifdef ONLYARCHITECT_MDBTOOLS_DIR
     candidateDirs.emplace_back(ONLYARCHITECT_MDBTOOLS_DIR);
 #endif
-    std::error_code ec;
     candidateDirs.emplace_back(fs::current_path(ec) / "tools" / "mdbtools");
     candidateDirs.emplace_back(fs::current_path(ec).parent_path() / "tools" / "mdbtools");
-    const fs::path exeDir = executableDir();
     if (!exeDir.empty()) {
         candidateDirs.emplace_back(exeDir / "tools" / "mdbtools");
         candidateDirs.emplace_back(exeDir.parent_path() / "tools" / "mdbtools");
     }
 
-    // 1. Prefer bundled mdbtools ONLY if it executes cleanly on this OS/distro
+    // 2. Check optional tools/mdbtools sub-layout
     for (const auto& dir : candidateDirs) {
         const fs::path candSchema = dir / "bin" / (std::string("mdb-schema") + kBinSuffix);
         if (!fs::exists(candSchema, ec)) continue;
         MdbToolsPaths p;
-        p.schemaBin = candSchema.string();
-        p.tablesBin = (dir / "bin" / (std::string("mdb-tables") + kBinSuffix)).string();
-        p.exportBin = (dir / "bin" / (std::string("mdb-export") + kBinSuffix)).string();
-        p.libDir = (dir / "lib").string();
+        p.schemaBin = pathToUtf8(candSchema);
+        p.tablesBin = pathToUtf8(dir / "bin" / (std::string("mdb-tables") + kBinSuffix));
+        p.exportBin = pathToUtf8(dir / "bin" / (std::string("mdb-export") + kBinSuffix));
+        p.libDir = pathToUtf8(dir / "lib");
         if (probeMdbSchema(p.schemaBin, p.libDir)) {
             p.valid = true;
             return p;
         }
     }
 
-    // 2. Fallback to system PATH (`apt install mdbtools` / `brew install mdbtools`)
+    // 3. Fallback to system PATH (`apt install mdbtools` / `brew install mdbtools`)
     MdbToolsPaths sys;
     sys.schemaBin = std::string("mdb-schema") + kBinSuffix;
     sys.tablesBin = std::string("mdb-tables") + kBinSuffix;
@@ -364,7 +421,7 @@ void executeSqlBatchTolerant(sqlite3* db, const std::string& sql, bool retryIgno
 } // namespace
 
 RepositoryFileFormat EapxImporter::DetectFormat(const std::string& path) {
-    std::ifstream file(path, std::ios::binary);
+    std::ifstream file(utf8ToPath(path), std::ios::binary);
     if (!file.is_open()) return RepositoryFileFormat::Unknown;
 
     unsigned char header[32] = {0};
@@ -414,7 +471,9 @@ EapxImporter::ConversionResult EapxImporter::ConvertToSqliteDetailed(const std::
                                                                      std::string target_qea_path,
                                                                      ProgressCallback progress) {
     ConversionResult result;
-    if (!fs::exists(eapx_path)) {
+    std::error_code ec;
+    const fs::path srcFsPath = utf8ToPath(eapx_path);
+    if (!fs::exists(srcFsPath, ec)) {
         result.error = "El archivo de origen no existe: " + eapx_path;
         return result;
     }
@@ -439,21 +498,21 @@ EapxImporter::ConversionResult EapxImporter::ConvertToSqliteDetailed(const std::
         return result;
     }
 
-    std::error_code ec;
-    if (target_qea_path.empty()) {
-        fs::path cache_dir = fs::temp_directory_path(ec) / "onlyarchitect_cache";
-        fs::create_directories(cache_dir, ec);
+    const fs::path cache_dir = fs::temp_directory_path(ec) / "onlyarchitect_cache";
+    fs::create_directories(cache_dir, ec);
 
-        std::string stem = fs::path(eapx_path).stem().string();
+    if (target_qea_path.empty()) {
+        const std::string stem = pathToUtf8(srcFsPath.stem());
         std::hash<std::string> hasher;
-        size_t h = hasher(fs::weakly_canonical(eapx_path, ec).string());
-        target_qea_path = (cache_dir / (stem + "_" + std::to_string(h) + ".qea")).string();
+        const size_t h = hasher(pathToUtf8(fs::weakly_canonical(srcFsPath, ec)));
+        target_qea_path = pathToUtf8(cache_dir / utf8ToPath(stem + "_" + std::to_string(h) + ".qea"));
     }
 
-    if (fs::exists(target_qea_path, ec)) {
-        auto eapx_time = fs::last_write_time(eapx_path, ec);
-        auto qea_time = fs::last_write_time(target_qea_path, ec);
-        if (!ec && qea_time >= eapx_time && fs::file_size(target_qea_path, ec) > 10000) {
+    const fs::path dstFsPath = utf8ToPath(target_qea_path);
+    if (fs::exists(dstFsPath, ec)) {
+        auto eapx_time = fs::last_write_time(srcFsPath, ec);
+        auto qea_time = fs::last_write_time(dstFsPath, ec);
+        if (!ec && qea_time >= eapx_time && fs::file_size(dstFsPath, ec) > 10000) {
             if (progress) progress(100, 100, "Usando caché SQLite actualizada...");
             result.ok = true;
             result.outputPath = target_qea_path;
@@ -468,10 +527,37 @@ EapxImporter::ConversionResult EapxImporter::ConvertToSqliteDetailed(const std::
         return result;
     }
 
+    // On Windows, mdbtools C utilities may open argv paths via narrow CRT fopen (CP_ACP).
+    // If the source path contains non-ASCII characters (e.g. 'ñ', accents), stage a temporary
+    // ASCII-safe copy so mdb-schema / mdb-tables / mdb-export always succeed cleanly.
+    std::string mdbInputPath = eapx_path;
+    fs::path stagedInputFsPath;
+#ifdef _WIN32
+    if (hasNonAscii(eapx_path)) {
+        std::hash<std::string> hasher;
+        const size_t h = hasher(eapx_path);
+        stagedInputFsPath = cache_dir / ("import_" + std::to_string(h) + ".eapx");
+        std::error_code copyEc;
+        fs::copy_file(srcFsPath, stagedInputFsPath, fs::copy_options::overwrite_existing, copyEc);
+        if (!copyEc) {
+            mdbInputPath = pathToUtf8(stagedInputFsPath);
+        }
+    }
+#endif
+    struct StagedCleanup {
+        fs::path path;
+        ~StagedCleanup() {
+            if (!path.empty()) {
+                std::error_code rmEc;
+                fs::remove(path, rmEc);
+            }
+        }
+    } stagedCleanup{stagedInputFsPath};
+
     if (progress) progress(5, 100, "Extrayendo esquema (" + result.detectedFormat + ")...");
 
     // 1. Export schema (direct exec without shell)
-    auto schemaRes = execProcess(tools.schemaBin, {eapx_path, "sqlite"}, tools.libDir, true);
+    auto schemaRes = execProcess(tools.schemaBin, {mdbInputPath, "sqlite"}, tools.libDir, true);
     if (schemaRes.out.empty() || schemaRes.out.find("CREATE TABLE") == std::string::npos) {
         result.error = "mdb-schema no pudo leer el esquema de " + result.detectedFormat +
                        ". Puede ser una versión ACE cifrada/comprimida no soportada por mdbtools; "
@@ -482,7 +568,8 @@ EapxImporter::ConversionResult EapxImporter::ConvertToSqliteDetailed(const std::
 
     // 2. Write into temporary SQLite DB first so a failed run never corrupts target_qea_path
     const std::string tmp_qea_path = target_qea_path + ".migrating.tmp";
-    fs::remove(tmp_qea_path, ec);
+    const fs::path tmpFsPath = utf8ToPath(tmp_qea_path);
+    fs::remove(tmpFsPath, ec);
 
     sqlite3* db = nullptr;
     if (sqlite3_open(tmp_qea_path.c_str(), &db) != SQLITE_OK) {
@@ -498,12 +585,12 @@ EapxImporter::ConversionResult EapxImporter::ConvertToSqliteDetailed(const std::
     if (ddlOk == 0) {
         result.error = "No se pudo crear ninguna tabla SQLite a partir del esquema extraído.";
         sqlite3_close(db);
-        fs::remove(tmp_qea_path, ec);
+        fs::remove(tmpFsPath, ec);
         return result;
     }
 
     // 3. Enumerate tables
-    auto tablesRes = execProcess(tools.tablesBin, {"-1", eapx_path}, tools.libDir, true);
+    auto tablesRes = execProcess(tools.tablesBin, {"-1", mdbInputPath}, tools.libDir, true);
     std::vector<std::string> tables;
     {
         std::istringstream stream(tablesRes.out);
@@ -518,7 +605,7 @@ EapxImporter::ConversionResult EapxImporter::ConvertToSqliteDetailed(const std::
     if (tables.empty()) {
         result.error = "mdb-tables no encontró tablas en el archivo " + result.detectedFormat + ".";
         sqlite3_close(db);
-        fs::remove(tmp_qea_path, ec);
+        fs::remove(tmpFsPath, ec);
         return result;
     }
 
@@ -539,7 +626,7 @@ EapxImporter::ConversionResult EapxImporter::ConvertToSqliteDetailed(const std::
             if (idx >= tables.size()) break;
             const std::string& tableName = tables[idx];
 
-            auto exp = execProcess(tools.exportBin, {"-I", "sqlite", eapx_path, tableName}, tools.libDir, true);
+            auto exp = execProcess(tools.exportBin, {"-I", "sqlite", mdbInputPath, tableName}, tools.libDir, true);
 
             int inserted = 0;
             int failed = 0;
@@ -573,16 +660,16 @@ EapxImporter::ConversionResult EapxImporter::ConvertToSqliteDetailed(const std::
     sqlite3_exec(db, "PRAGMA journal_mode = DELETE; PRAGMA synchronous = FULL;", nullptr, nullptr, nullptr);
     sqlite3_close(db);
 
-    fs::remove(target_qea_path, ec);
-    fs::rename(tmp_qea_path, target_qea_path, ec);
+    fs::remove(dstFsPath, ec);
+    fs::rename(tmpFsPath, dstFsPath, ec);
     if (ec) {
-        fs::copy_file(tmp_qea_path, target_qea_path, fs::copy_options::overwrite_existing, ec);
-        fs::remove(tmp_qea_path, ec);
+        fs::copy_file(tmpFsPath, dstFsPath, fs::copy_options::overwrite_existing, ec);
+        fs::remove(tmpFsPath, ec);
     }
 
     if (progress) progress(100, 100, "Migración completada.");
 
-    result.ok = fs::exists(target_qea_path, ec);
+    result.ok = fs::exists(dstFsPath, ec);
     result.outputPath = result.ok ? target_qea_path : "";
     if (!result.ok) {
         result.error = "No se pudo guardar el archivo convertido en: " + target_qea_path;

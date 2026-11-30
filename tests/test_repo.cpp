@@ -2,11 +2,13 @@
 #undef NDEBUG
 #endif
 #include <iostream>
+#include <fstream>
 #include <cassert>
 #include <cstdlib>
 #include <filesystem>
 #include "ea/repository/Repository.hpp"
 #include "ea/repository/SqliteStorageEngine.hpp"
+#include "ea/repository/EapxImporter.hpp"
 #include "ea/diagram/DiagramRenderer.hpp"
 #include "ea/export/Exporters.hpp"
 
@@ -257,6 +259,56 @@ void TestHiddenDiagramLinks(const std::string& sample_db) {
     std::cout << "[Test 5 PASSED]\n\n";
 }
 
+void TestUnicodeEapxHeaderDetection() {
+    std::cout << "[Test 6] Testing Unicode (UTF-8 ñ/accents) .eapx header detection...\n";
+    const std::string utf8Name = "ParcialDise\xC3\xB1o_An\xC3\xA1lisis.eapx";
+    const fs::path p = fs::temp_directory_path() / fs::path(std::u8string(
+        reinterpret_cast<const char8_t*>(utf8Name.data()), utf8Name.size()));
+    const auto u8Full = p.u8string();
+    const std::string utf8Full(reinterpret_cast<const char*>(u8Full.data()), u8Full.size());
+
+    auto writeHeader = [&](const unsigned char* bytes, size_t len) {
+        std::ofstream out(p, std::ios::binary | std::ios::trunc);
+        assert(out.is_open());
+        out.write(reinterpret_cast<const char*>(bytes), static_cast<std::streamsize>(len));
+    };
+
+    // Jet 4.0 header (byte 20 = 0x01)
+    const unsigned char jet4[32] = {
+        0x00, 0x01, 0x00, 0x00, 'S','t','a','n','d','a','r','d',' ','J','e','t',' ','D','B', 0x00,
+        0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00
+    };
+    writeHeader(jet4, sizeof(jet4));
+    assert(ea::EapxImporter::DetectFormat(utf8Full) == ea::RepositoryFileFormat::Jet4);
+    assert(ea::EapxImporter::IsEapxFile(utf8Full));
+
+    // Jet 3.5 header (byte 20 = 0x00)
+    unsigned char jet3[32];
+    std::copy(jet4, jet4 + sizeof(jet4), jet3);
+    jet3[20] = 0x00;
+    writeHeader(jet3, sizeof(jet3));
+    assert(ea::EapxImporter::DetectFormat(utf8Full) == ea::RepositoryFileFormat::Jet3);
+
+    // ACE header
+    const unsigned char ace[32] = {
+        0x00, 0x01, 0x00, 0x00, 'S','t','a','n','d','a','r','d',' ','A','C','E',' ','D','B', 0x00,
+        0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00
+    };
+    writeHeader(ace, sizeof(ace));
+    assert(ea::EapxImporter::DetectFormat(utf8Full) == ea::RepositoryFileFormat::Ace);
+
+    // SQLite header
+    const unsigned char sq[32] = "SQLite format 3\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0";
+    writeHeader(sq, sizeof(sq));
+    assert(ea::EapxImporter::DetectFormat(utf8Full) == ea::RepositoryFileFormat::Sqlite);
+    assert(!ea::EapxImporter::IsEapxFile(utf8Full));
+
+    std::error_code ec;
+    fs::remove(p, ec);
+    std::cout << "  - Verified Jet 4.0, Jet 3.5, ACE & SQLite detection on UTF-8 path with 'ñ' and accents\n";
+    std::cout << "[Test 6 PASSED]\n\n";
+}
+
 int main(int argc, char* argv[]) {
     std::cout << "==========================================\n";
     std::cout << " Running onlyArchitect Test Suite         \n";
@@ -287,6 +339,7 @@ int main(int argc, char* argv[]) {
     const std::string tempDb = (fs::temp_directory_path() / "test_onlyarchitect.qea").string();
     TestCreateAndSaveRepository(tempDb);
     TestDiagramManipulationAndPersistence(tempDb);
+    TestUnicodeEapxHeaderDetection();
 
     std::string eapx_file = (fs::temp_directory_path() / "DiagramaCasosUsoExamen.eapx").string();
     if (fs::exists(eapx_file)) {

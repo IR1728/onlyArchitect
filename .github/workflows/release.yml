@@ -18,7 +18,7 @@ jobs:
       - name: Install dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y build-essential cmake pkg-config libsqlite3-dev libcairo2-dev qt6-base-dev qt6-base-dev-tools qt6-svg-dev libfuse2 file
+          sudo apt-get install -y build-essential cmake pkg-config libsqlite3-dev libcairo2-dev qt6-base-dev qt6-base-dev-tools qt6-svg-dev libfuse2 file mdbtools
       - name: Build & Test
         run: |
           cmake -B build -DCMAKE_BUILD_TYPE=Release
@@ -46,7 +46,7 @@ jobs:
             "Section: devel" \
             "Priority: optional" \
             "Architecture: amd64" \
-            "Depends: libqt6widgets6t64 | libqt6widgets6, libqt6svg6, libqt6network6t64 | libqt6network6, libcairo2, libsqlite3-0" \
+            "Depends: libqt6widgets6t64 | libqt6widgets6, libqt6svg6, libqt6network6t64 | libqt6network6, libcairo2, libsqlite3-0, mdbtools" \
             "Maintainer: onlyArchitect Team <noreply@github.com>" \
             "Description: onlyArchitect Studio - Native UML 2.5.1 Modeling Suite" \
             " Native C++20/Qt6 UML 2.5.1 modeling suite (.qea/.eapx/XMI 2.5.1)" \
@@ -58,6 +58,7 @@ jobs:
         run: |
           mkdir -p AppDir/usr/bin AppDir/usr/share/onlyarchitect/fonts AppDir/usr/share/doc/onlyarchitect AppDir/usr/share/applications AppDir/usr/share/icons/hicolor/scalable/apps
           cp build/onlyarchitect build/onlyarchitect-gui build/onlyarchitect-server AppDir/usr/bin/
+          cp "$(command -v mdb-schema)" "$(command -v mdb-tables)" "$(command -v mdb-export)" AppDir/usr/bin/
           cp -r build/fonts/* AppDir/usr/share/onlyarchitect/fonts/
           cp LICENSE THIRD_PARTY_LICENSES.md AppDir/usr/share/doc/onlyarchitect/
           cp packaging/linux/onlyarchitect.desktop AppDir/usr/share/applications/
@@ -74,6 +75,9 @@ jobs:
           ./linuxdeploy-x86_64.AppImage \
             --appdir AppDir \
             --executable AppDir/usr/bin/onlyarchitect-gui \
+            --executable AppDir/usr/bin/mdb-schema \
+            --executable AppDir/usr/bin/mdb-tables \
+            --executable AppDir/usr/bin/mdb-export \
             --desktop-file AppDir/usr/share/applications/onlyarchitect.desktop \
             --icon-file AppDir/usr/share/icons/hicolor/scalable/apps/onlyarchitect.svg \
             --plugin qt \
@@ -95,7 +99,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Install dependencies
-        run: brew install cmake pkg-config sqlite cairo qt@6
+        run: brew install cmake pkg-config sqlite cairo qt@6 mdbtools
       - name: Build & Test
         run: |
           QT_PREFIX="$(brew --prefix qt@6)"
@@ -105,14 +109,46 @@ jobs:
       - name: Build self-contained onlyArchitect.app & DMG
         run: |
           QT_PREFIX="$(brew --prefix qt@6)"
+          MDB_PREFIX="$(brew --prefix mdbtools)"
           APP_BUNDLE="pkg/onlyArchitect.app"
-          mkdir -p "$APP_BUNDLE/Contents/MacOS" "$APP_BUNDLE/Contents/Resources/fonts"
+          mkdir -p "$APP_BUNDLE/Contents/MacOS" "$APP_BUNDLE/Contents/Frameworks" "$APP_BUNDLE/Contents/Resources/fonts"
           cp packaging/macos/Info.plist "$APP_BUNDLE/Contents/Info.plist"
           cp build/onlyarchitect-gui build/onlyarchitect build/onlyarchitect-server "$APP_BUNDLE/Contents/MacOS/"
+          cp "$MDB_PREFIX/bin/mdb-schema" "$MDB_PREFIX/bin/mdb-tables" "$MDB_PREFIX/bin/mdb-export" "$APP_BUNDLE/Contents/MacOS/"
           cp -r build/fonts/* "$APP_BUNDLE/Contents/Resources/fonts/"
           cp LICENSE THIRD_PARTY_LICENSES.md "$APP_BUNDLE/Contents/Resources/"
           "$QT_PREFIX/bin/macdeployqt" "$APP_BUNDLE" -always-overwrite
+          python3 - "$APP_BUNDLE" <<'PY'
+          import os, shutil, subprocess, sys
+          app = sys.argv[1]
+          fw_dir = os.path.join(app, "Contents", "Frameworks")
+          macos_dir = os.path.join(app, "Contents", "MacOS")
+          os.makedirs(fw_dir, exist_ok=True)
+          queue = [os.path.join(macos_dir, b) for b in ("mdb-schema", "mdb-tables", "mdb-export")]
+          seen = set()
+          while queue:
+              target = queue.pop(0)
+              if target in seen:
+                  continue
+              seen.add(target)
+              out = subprocess.check_output(["otool", "-L", target], text=True)
+              for line in out.splitlines()[1:]:
+                  dep = line.strip().split(" ", 1)[0]
+                  if not (dep.startswith("/opt/homebrew/") or dep.startswith("/usr/local/")):
+                      continue
+                  real_dep = os.path.realpath(dep)
+                  base = os.path.basename(dep)
+                  dst = os.path.join(fw_dir, base)
+                  if not os.path.exists(dst):
+                      shutil.copy2(real_dep, dst)
+                      os.chmod(dst, 0o755)
+                      subprocess.check_call(["install_name_tool", "-id", f"@loader_path/{base}", dst])
+                      queue.append(dst)
+                  rel = f"@executable_path/../Frameworks/{base}" if os.path.dirname(target) == macos_dir else f"@loader_path/{base}"
+                  subprocess.check_call(["install_name_tool", "-change", dep, rel, target])
+          PY
           codesign --force --deep --sign - "$APP_BUNDLE"
+          "$APP_BUNDLE/Contents/MacOS/mdb-schema" --version
           mkdir -p dmg_stage
           cp -R "$APP_BUNDLE" dmg_stage/
           ln -s /Applications dmg_stage/Applications
@@ -140,7 +176,28 @@ jobs:
             mingw-w64-ucrt-x86_64-cairo
             mingw-w64-ucrt-x86_64-qt6-base
             mingw-w64-ucrt-x86_64-qt6-svg
+            mingw-w64-ucrt-x86_64-glib2
+            mingw-w64-ucrt-x86_64-libiconv
+            autoconf
+            automake
+            libtool
+            make
             zip
+      - name: Build mdbtools v1.0.1 for native .eap/.eapx import
+        shell: msys2 {0}
+        run: |
+          curl -fsSL -o mdbtools-1.0.1.tar.gz https://github.com/mdbtools/mdbtools/releases/download/v1.0.1/mdbtools-1.0.1.tar.gz
+          tar -xzf mdbtools-1.0.1.tar.gz
+          (
+            cd mdbtools-1.0.1
+            ./configure --prefix=/ucrt64 --disable-man --disable-shared --enable-static
+            make -j$(nproc) -C include
+            make -j$(nproc) -C src/libmdb
+            make -j$(nproc) -C src/util mdb-schema.exe mdb-tables.exe mdb-export.exe
+            cp src/util/mdb-schema.exe src/util/mdb-tables.exe src/util/mdb-export.exe /ucrt64/bin/
+            cp COPYING ../mdbtools-COPYING.txt
+          )
+          /ucrt64/bin/mdb-schema.exe --version
       - name: Build & Test
         shell: msys2 {0}
         run: |
@@ -152,8 +209,9 @@ jobs:
         run: |
           mkdir -p pkg/onlyArchitect-windows-x64
           cp build/onlyarchitect.exe build/onlyarchitect-gui.exe build/onlyarchitect-server.exe pkg/onlyArchitect-windows-x64/
+          cp /ucrt64/bin/mdb-schema.exe /ucrt64/bin/mdb-tables.exe /ucrt64/bin/mdb-export.exe pkg/onlyArchitect-windows-x64/
           cp -r build/fonts pkg/onlyArchitect-windows-x64/
-          cp LICENSE THIRD_PARTY_LICENSES.md pkg/onlyArchitect-windows-x64/
+          cp LICENSE THIRD_PARTY_LICENSES.md mdbtools-COPYING.txt pkg/onlyArchitect-windows-x64/
           WINDEPLOYQT="$(command -v windeployqt6 || command -v windeployqt-qt6 || command -v /ucrt64/share/qt6/bin/windeployqt || true)"
           if [ -z "$WINDEPLOYQT" ]; then
             echo "ERROR: windeployqt not found" >&2
@@ -161,10 +219,11 @@ jobs:
             exit 1
           fi
           "$WINDEPLOYQT" --no-translations --no-compiler-runtime pkg/onlyArchitect-windows-x64/onlyarchitect-gui.exe
-          for bin in pkg/onlyArchitect-windows-x64/*.exe pkg/onlyArchitect-windows-x64/*/*.dll; do
+          for bin in pkg/onlyArchitect-windows-x64/*.exe pkg/onlyArchitect-windows-x64/*.dll pkg/onlyArchitect-windows-x64/*/*.dll; do
             [ -f "$bin" ] || continue
             ldd "$bin" | awk '/\/ucrt64\/bin\// {print $3}' | xargs -r -I{} cp -u {} pkg/onlyArchitect-windows-x64/
           done
+          ./pkg/onlyArchitect-windows-x64/mdb-schema.exe --version
           cd pkg && zip -r ../onlyArchitect-windows-x64-portable.zip onlyArchitect-windows-x64
       - name: Build Windows Installer (Setup .exe via Inno Setup)
         shell: pwsh

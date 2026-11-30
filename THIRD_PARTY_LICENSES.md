@@ -34,10 +34,10 @@ onlyArchitect dynamically links against or bundles the following open-source lib
 * **Copyright:** Google LLC
 * **Source & License Text:** <https://github.com/google/material-design-icons> and <https://www.apache.org/licenses/LICENSE-2.0>
 
-### 5. MDB Tools (`mdb-schema`, `mdb-export`, `mdb-tables`, optional external system utility)
+### 5. MDB Tools (`mdb-schema`, `mdb-export`, `mdb-tables`, `.eap` / `.eapx` import)
 * **License:** GNU General Public License v2.0 or later (`GPL-2.0-or-later`) for CLI tools; GNU LGPL v2.1 or later (`LGPL-2.1-or-later`) for `libmdb`
-* **Source Code:** <https://github.com/mdbtools/mdbtools>
-* **Notice:** Not bundled in this repository. Invoked optionally as an external system command-line utility (`apt install mdbtools` / `brew install mdbtools`) to migrate legacy Microsoft Access repositories (`.eap` / `.eapx`) into SQLite `.qea`.
+* **Source Code:** <https://github.com/mdbtools/mdbtools> (Release installers bundle binaries built in CI from upstream tag `v1.0.1`: <https://github.com/mdbtools/mdbtools/releases/tag/v1.0.1>)
+* **Notice:** No precompiled binaries are stored in this Git repository. Release installers (Windows Setup/Portable, macOS `.dmg`, Linux `.AppImage`) bundle `mdb-schema`, `mdb-tables`, and `mdb-export` built from official upstream sources as external command-line utilities for migrating legacy Microsoft Access repositories (`.eap` / `.eapx`) into SQLite `.qea`.
 
 ---
 
