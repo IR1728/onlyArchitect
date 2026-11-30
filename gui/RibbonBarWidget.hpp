@@ -97,7 +97,9 @@ signals:
 
     void exportSvgClicked();
     void exportPngClicked();
+    void exportTikzClicked();
     void exportPlantUmlClicked();
+    void importPlantUmlClicked();
     void exportJsonClicked();
     void exportXmiClicked();
     void importXmiClicked();

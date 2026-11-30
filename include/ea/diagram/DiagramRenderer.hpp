@@ -21,6 +21,10 @@ public:
     // Renders the diagram to a PNG image using Cairo
     bool RenderToPNGFile(const Diagram& diagram, Repository& repo, const std::string& output_path);
 
+    // Renders the diagram as a standalone LaTeX/TikZ document (requires pdflatex or lualatex with tikz)
+    std::string RenderToTikZ(const Diagram& diagram, Repository& repo);
+    bool RenderToTikZFile(const Diagram& diagram, Repository& repo, const std::string& output_path);
+
 private:
     void RenderSVGObject(std::ostringstream& svg, const DiagramObject& dobj, Repository& repo, const CoordinateSystem& coords);
     void RenderSVGConnector(std::ostringstream& svg, const DiagramLink& dlink, Repository& repo, const CoordinateSystem& coords);

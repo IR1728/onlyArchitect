@@ -8,6 +8,7 @@
 #include <QMouseEvent>
 #include <QUndoStack>
 #include <cassert>
+#include <cmath>
 #include <cstdlib>
 #include <filesystem>
 #include <iostream>
@@ -160,13 +161,31 @@ int main(int argc, char* argv[]) {
     for (auto* item : scene->items()) {
         if (auto* ei = dynamic_cast<DiagramElementItem*>(item)) beforeLayout[ei->getElementId()] = ei->geometry();
     }
+    std::unordered_map<int, std::string> pathsBefore;
+    for (const auto& link : view.getDiagram()->GetDiagramLinks()) pathsBefore[link->GetConnectorID()] = link->GetPath();
+    const int stepsBefore = stack->count();
     view.applyAutoLayout();
+    assert(stack->count() == stepsBefore + 1 && "auto-layout must be a single undo step");
     bool moved = false;
     for (const auto& [id, g] : beforeLayout) moved |= !(view.elementItem(id)->geometry() == g);
     assert(moved && "auto-layout did not move anything");
+    // Relationships get orthogonal bend points: every drawn segment is horizontal or vertical
+    bool routed = false;
+    for (auto* item : scene->items()) {
+        auto* ci = dynamic_cast<DiagramConnectorItem*>(item);
+        if (!ci || ci->isSequenceMessage()) continue;
+        routed |= !ci->getDiagramLink()->GetPath().empty();
+        const auto path = ci->path();
+        for (int k = 1; k < path.elementCount(); ++k) {
+            const QPointF a = path.elementAt(k - 1), b = path.elementAt(k);
+            assert((std::abs(a.x() - b.x()) < 1.0 || std::abs(a.y() - b.y()) < 1.0) && "diagonal segment after auto-layout");
+        }
+    }
+    assert(routed);
     stack->undo();
     for (const auto& [id, g] : beforeLayout) assert(view.elementItem(id)->geometry() == g);
-    std::cout << "  ✓ Auto-layout: undo\n";
+    for (const auto& link : view.getDiagram()->GetDiagramLinks()) assert(link->GetPath() == pathsBefore[link->GetConnectorID()]);
+    std::cout << "  ✓ Auto-layout: orthogonal routes, undo restores symbols and routes\n";
 
     // 7. Undo everything -> back to the diagram as it was loaded
     while (stack->canUndo()) stack->undo();

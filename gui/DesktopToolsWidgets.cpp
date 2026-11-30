@@ -369,7 +369,7 @@ std::vector<SelectorPage> windowSelectorCatalog() {
             {"Custom and Dynamic Reports", {{"Create a Custom Document", ""}, {"Show Dynamic Preview", ""},
                                             {"Open a Document File", ""}, {"New Document File", ""}}},
             {"Model Interchange", {{"RAS", ""}, {"Project Transfer", ""}, {"Export Package to XMI", "xmi_export"},
-                                   {"Import Package from XMI", "xmi_import"}, {"CSV Import/Export", ""}, {"Glossary", ""}}},
+                                   {"Import Package from XMI", "xmi_import"}, {"Import PlantUML", "puml_import"}, {"CSV Import/Export", ""}, {"Glossary", ""}}},
             {"Model Control", {{"Simple Package Control", ""}, {"Model Version Control", ""},
                                {"Package Version Control", ""}, {"Auditing", ""}}},
         }},

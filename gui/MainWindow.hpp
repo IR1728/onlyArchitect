@@ -61,6 +61,8 @@ public:
     // failures to a non-blocking warning. Import refreshes the Model Explorer.
     bool exportXmi(int packageId, const QString& path);
     bool importXmi(int packageId, const QString& path);
+    bool importPlantUml(int packageId, const QString& path);
+    bool ensureRepositoryForImport(const QString& title);
 
 public slots:
     void switchWorkspace(int index);
@@ -76,11 +78,13 @@ private slots:
     void onNewTriggered();
     void onSaveTriggered();
     void onExportSvgTriggered();
+    void onExportTikzTriggered();
     void onExportPngTriggered();
     void onExportPlantUmlTriggered();
     void onExportJsonTriggered();
     void onExportXmiTriggered();
     void onImportXmiTriggered();
+    void onImportPlantUmlTriggered();
     void onDiagramLayoutTriggered();
     void onAddClassTriggered();
     void onAddInterfaceTriggered();

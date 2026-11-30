@@ -27,6 +27,14 @@ bool SqliteStorageEngine::Open(const std::string& path) {
         }
         return false;
     }
+    // sqlite3_open is lazy: it accepts any file and only fails on the first query
+    // ("file is not a database"). Touch the schema now so non-SQLite files are rejected.
+    if (sqlite3_exec(m_db, "SELECT count(*) FROM sqlite_master;", nullptr, nullptr, nullptr) != SQLITE_OK) {
+        sqlite3_close(m_db);
+        m_db = nullptr;
+        m_path.clear();
+        return false;
+    }
     return true;
 }
 
@@ -1004,6 +1012,10 @@ bool SqliteStorageEngine::SaveDiagram(Diagram& diag) {
             if (obj) {
                 SaveDiagramObject(diag.GetDiagramID(), *obj);
             }
+        }
+        // Bend points of the relationships are part of the layout too (auto-layout rewrites them)
+        for (const auto& link : diag.GetDiagramLinks()) {
+            if (link && link->GetDiagramID() == diag.GetDiagramID()) SaveDiagramLink(*link);
         }
     }
 

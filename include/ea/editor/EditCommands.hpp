@@ -183,6 +183,27 @@ private:
     std::unordered_map<int, size_t> m_indexByElement; // built once: one pass over the diagram per apply
 };
 
+struct LinkRouteChange {
+    int connectorId;
+    std::string beforePath, beforeGeometry;
+    std::string afterPath, afterGeometry;
+};
+
+// Changes the bend points of relationships on the diagram (auto-layout), as a single step.
+class ChangeLinkRoutesCommand : public Command {
+public:
+    ChangeLinkRoutesCommand(EditContext ctx, std::vector<LinkRouteChange> changes);
+    void execute() override;
+    void undo() override;
+    std::string description() const override;
+
+private:
+    void apply(bool after);
+
+    EditContext m_ctx;
+    std::vector<LinkRouteChange> m_changes;
+};
+
 // Changes the properties of an element (name, stereotype, attributes, operations, ...).
 class EditElementCommand : public Command {
 public:

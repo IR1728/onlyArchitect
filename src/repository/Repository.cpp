@@ -30,7 +30,9 @@ bool Repository::OpenFile(const std::string& file_path) {
     }
 
     if (!m_storage->Open(db_path)) {
-        m_last_error = "Failed to open repository database: " + db_path;
+        m_last_error = "Failed to open repository database (not a valid SQLite .qea file): " + db_path +
+                       "\nTo bring in an XMI model, open or create a .qea repository and use Import XMI.";
+        m_connection_string.clear();
         return false;
     }
 

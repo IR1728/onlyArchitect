@@ -30,6 +30,7 @@
 #include "ea/diagram/DiagramLayout.hpp"
 #include "ea/export/Exporters.hpp"
 #include "ea/xmi/Xmi.hpp"
+#include "ea/puml/PumlImport.hpp"
 #include "ea/editor/CanvasGeometry.hpp"
 #include <QSignalBlocker>
 #include <QTimer>
@@ -421,10 +422,12 @@ void MainWindow::connectRibbonCommands() {
 
     connect(m_ribbonBar, &Ribbon::exportSvgClicked, this, &MainWindow::onExportSvgTriggered);
     connect(m_ribbonBar, &Ribbon::exportPngClicked, this, &MainWindow::onExportPngTriggered);
+    connect(m_ribbonBar, &Ribbon::exportTikzClicked, this, &MainWindow::onExportTikzTriggered);
     connect(m_ribbonBar, &Ribbon::exportPlantUmlClicked, this, &MainWindow::onExportPlantUmlTriggered);
     connect(m_ribbonBar, &Ribbon::exportJsonClicked, this, &MainWindow::onExportJsonTriggered);
     connect(m_ribbonBar, &Ribbon::exportXmiClicked, this, &MainWindow::onExportXmiTriggered);
     connect(m_ribbonBar, &Ribbon::importXmiClicked, this, &MainWindow::onImportXmiTriggered);
+    connect(m_ribbonBar, &Ribbon::importPlantUmlClicked, this, &MainWindow::onImportPlantUmlTriggered);
 }
 
 void MainWindow::openSimulator() {
@@ -459,6 +462,8 @@ void MainWindow::runWindowCommand(const QString& command) {
         onExportXmiTriggered();
     } else if (command == "xmi_import") {
         onImportXmiTriggered();
+    } else if (command == "puml_import") {
+        onImportPlantUmlTriggered();
     } else if (command == "browser") {
         showDock(m_browserDock);
     } else if (command == "traceability") {
@@ -1062,6 +1067,14 @@ void MainWindow::onExportSvgTriggered() {
     }
 }
 
+void MainWindow::onExportTikzTriggered() {
+    auto view = currentDiagramView();
+    if (!view) return;
+    const QString path = QFileDialog::getSaveFileName(this, "Exportar a TikZ", "diagram.tex", "LaTeX/TikZ (*.tex)");
+    if (path.isEmpty()) return;
+    if (!view->exportToTikz(path)) showWarning("Exportar TikZ", "No se pudo escribir " + path);
+}
+
 void MainWindow::onExportPngTriggered() {
     auto view = currentDiagramView();
     if (view) {
@@ -1088,7 +1101,10 @@ void MainWindow::onExportJsonTriggered() {
 }
 
 void MainWindow::onExportXmiTriggered() {
-    if (!m_repo.IsOpen()) return;
+    if (!m_repo.IsOpen()) {
+        showWarning("Exportar XMI", "Abre un repositorio (.qea) antes de exportar a XMI.");
+        return;
+    }
     const int packageId = defaultPackageForNewDiagram();
     auto pkg = m_repo.GetPackageByID(packageId);
     if (!pkg) return;
@@ -1097,8 +1113,51 @@ void MainWindow::onExportXmiTriggered() {
     if (!path.isEmpty()) exportXmi(packageId, path);
 }
 
+bool MainWindow::ensureRepositoryForImport(const QString& title) {
+    if (m_repo.IsOpen()) return true;
+    QMessageBox box(QMessageBox::Question, title,
+                    "Los modelos se importan dentro de un repositorio (.qea) y no hay ninguno abierto.\n"
+                    "¿Quieres crear uno nuevo o abrir uno existente?",
+                    QMessageBox::Cancel, this);
+    auto* createBtn = box.addButton("Crear nuevo…", QMessageBox::AcceptRole);
+    auto* openBtn = box.addButton("Abrir…", QMessageBox::ActionRole);
+    box.exec();
+    if (box.clickedButton() == createBtn) onNewTriggered();
+    else if (box.clickedButton() == openBtn) onOpenTriggered();
+    return m_repo.IsOpen();
+}
+
+void MainWindow::onImportPlantUmlTriggered() {
+    if (!ensureRepositoryForImport("Importar PlantUML")) return;
+    const QString path = QFileDialog::getOpenFileName(this, "Importar PlantUML", QString(),
+                                                      "PlantUML (*.puml *.plantuml *.pu *.iuml *.wsd *.txt);;Todos (*)");
+    if (!path.isEmpty()) importPlantUml(defaultPackageForNewDiagram(), path);
+}
+
+bool MainWindow::importPlantUml(int packageId, const QString& path) {
+    QApplication::setOverrideCursor(Qt::WaitCursor);
+    const auto result = ea::puml::import_file(m_repo, packageId, path.toStdString());
+    QApplication::restoreOverrideCursor();
+    if (!result.ok) {
+        if (result.repositoryReloadNeeded) openFile(QString::fromStdString(m_repo.GetConnectionString()));
+        showWarning("Importar PlantUML", QString::fromStdString(result.error));
+        return false;
+    }
+    onModelChanged();
+    if (!result.diagramIds.empty()) onDiagramDoubleClicked(result.diagramIds.front());
+    const QString summary = QString("PlantUML importado: %1 diagramas, %2 elementos, %3 relaciones")
+                                .arg(result.diagrams).arg(result.elements).arg(result.relationships);
+    if (!result.warnings.empty()) {
+        QStringList details;
+        for (const auto& w : result.warnings) details << QString::fromStdString(w);
+        showWarning("Importar PlantUML", summary + QString("\n\nSe omitieron partes del archivo:\n• ") + details.join("\n• "));
+    }
+    statusBar()->showMessage(summary, 8000);
+    return true;
+}
+
 void MainWindow::onImportXmiTriggered() {
-    if (!m_repo.IsOpen()) return;
+    if (!ensureRepositoryForImport("Importar XMI")) return;
     const QString path = QFileDialog::getOpenFileName(this, "Importar XMI", QString(), "XMI (*.xmi *.xml);;Todos (*)");
     if (!path.isEmpty()) importXmi(defaultPackageForNewDiagram(), path);
 }
