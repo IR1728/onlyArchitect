@@ -782,7 +782,10 @@ public:
         }
         size_t best = SIZE_MAX;
         double bestCost = 1e18;
-        while (!open.empty()) {
+        constexpr int kMaxExpansions = 50000; // Guard against UI freeze on very dense obstacle grids
+        int expansions = 0;
+        while (!open.empty() && expansions < kMaxExpansions) {
+            ++expansions;
             const auto [f, k] = open.top();
             open.pop();
             const double c = cost[k];

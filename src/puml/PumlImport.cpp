@@ -1577,7 +1577,17 @@ ImportResult import_text(Repository& repo, int targetPackageId, std::string_view
 }
 
 ImportResult import_file(Repository& repo, int targetPackageId, const std::string& path) {
-    std::ifstream in(path, std::ios::binary);
+    constexpr std::uintmax_t kMaxPumlFileBytes = 16ull * 1024ull * 1024ull; // 16 MiB anti-OOM cap
+    std::error_code ec;
+    const std::filesystem::path fsPath = std::filesystem::path(
+        std::u8string(reinterpret_cast<const char8_t*>(path.data()), path.size()));
+    const auto sz = std::filesystem::file_size(fsPath, ec);
+    if (!ec && sz > kMaxPumlFileBytes) {
+        ImportResult r;
+        r.error = "El archivo PlantUML excede el límite seguro de 16 MiB.";
+        return r;
+    }
+    std::ifstream in(fsPath, std::ios::binary);
     if (!in) {
         ImportResult r;
         r.error = "No se pudo abrir " + path;
@@ -1585,8 +1595,16 @@ ImportResult import_file(Repository& repo, int targetPackageId, const std::strin
     }
     std::ostringstream buffer;
     buffer << in.rdbuf();
-    std::string name = std::filesystem::path(path).stem().string();
-    if (ends_with(name, ".plantuml") || ends_with(name, ".puml")) name = std::filesystem::path(name).stem().string();
+    std::string name;
+    {
+        const auto u8stem = fsPath.stem().u8string();
+        name.assign(reinterpret_cast<const char*>(u8stem.data()), u8stem.size());
+    }
+    if (ends_with(name, ".plantuml") || ends_with(name, ".puml")) {
+        const auto u8inner = std::filesystem::path(
+            std::u8string(reinterpret_cast<const char8_t*>(name.data()), name.size())).stem().u8string();
+        name.assign(reinterpret_cast<const char*>(u8inner.data()), u8inner.size());
+    }
     return import_text(repo, targetPackageId, buffer.str(), name);
 }
 

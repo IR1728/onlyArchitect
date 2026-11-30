@@ -176,11 +176,7 @@ jobs:
             mingw-w64-ucrt-x86_64-cairo
             mingw-w64-ucrt-x86_64-qt6-base
             mingw-w64-ucrt-x86_64-qt6-svg
-            mingw-w64-ucrt-x86_64-glib2
             mingw-w64-ucrt-x86_64-libiconv
-            autoconf
-            automake
-            libtool
             make
             zip
       - name: Build mdbtools v1.0.1 for native .eap/.eapx import
@@ -190,7 +186,9 @@ jobs:
           tar -xzf mdbtools-1.0.1.tar.gz
           (
             cd mdbtools-1.0.1
-            ./configure --prefix=/ucrt64 --disable-man --disable-shared --enable-static
+            sed -i 's/LDFLAGS="\$LDFLAGS -no-undefined"//g' configure
+            CFLAGS="-O2 -std=gnu11 -Wno-error=implicit-function-declaration -Wno-error=incompatible-pointer-types" \
+              ./configure --prefix=/ucrt64 --disable-man --disable-shared --enable-static --disable-glib --with-bash-completion-dir=no
             make -j$(nproc) -C include
             make -j$(nproc) -C src/libmdb
             make -j$(nproc) -C src/util mdb-schema.exe mdb-tables.exe mdb-export.exe
@@ -198,6 +196,8 @@ jobs:
             cp COPYING ../mdbtools-COPYING.txt
           )
           /ucrt64/bin/mdb-schema.exe --version
+          /ucrt64/bin/mdb-tables.exe --version
+          /ucrt64/bin/mdb-export.exe --version
       - name: Build & Test
         shell: msys2 {0}
         run: |
