@@ -22,7 +22,7 @@ static void testColorParsing() {
     const Color c = Color::FromHex("#1a2B3c");
     assert(c.r == 0x1a && c.g == 0x2b && c.b == 0x3c);
     assert(c.ToHex() == "1A2B3C");
-    assert(Color::FromHex("FF0000") == Color{255, 0, 0});
+    assert((Color::FromHex("FF0000") == Color{255, 0, 0}));
 
     bool threw = false;
     try { Color::FromHex("#12345"); } catch (const std::invalid_argument&) { threw = true; }
