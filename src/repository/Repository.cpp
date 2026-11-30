@@ -383,7 +383,7 @@ RepositoryCounts Repository::GetCounts() {
 }
 
 std::string Repository::GetLibraryVersion() const {
-    return "1.0.4";
+    return "1.0.5";
 }
 
 } // namespace ea

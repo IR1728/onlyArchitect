@@ -55,6 +55,8 @@ jobs:
           chmod 0755 "$DEB_DIR/DEBIAN"
           dpkg-deb --root-owner-group --build "$DEB_DIR" onlyArchitect-linux-x64.deb
       - name: Build Universal Linux AppImage (zero dependencies)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           mkdir -p AppDir/usr/bin AppDir/usr/share/onlyarchitect/fonts AppDir/usr/share/doc/onlyarchitect AppDir/usr/share/applications AppDir/usr/share/icons/hicolor/scalable/apps
           cp build/onlyarchitect build/onlyarchitect-gui build/onlyarchitect-server AppDir/usr/bin/
@@ -63,8 +65,9 @@ jobs:
           cp LICENSE THIRD_PARTY_LICENSES.md AppDir/usr/share/doc/onlyarchitect/
           cp packaging/linux/onlyarchitect.desktop AppDir/usr/share/applications/
           cp packaging/linux/onlyarchitect.svg AppDir/usr/share/icons/hicolor/scalable/apps/
-          curl -fsSL -o linuxdeploy-x86_64.AppImage https://github.com/linuxdeploy/linuxdeploy/releases/download/continuous/linuxdeploy-x86_64.AppImage
-          curl -fsSL -o linuxdeploy-plugin-qt-x86_64.AppImage https://github.com/linuxdeploy/linuxdeploy-plugin-qt/releases/download/continuous/linuxdeploy-plugin-qt-x86_64.AppImage
+          curl -fsSL --retry 5 --retry-all-errors -H "Authorization: Bearer ${GH_TOKEN}" -o linuxdeploy-x86_64.AppImage https://github.com/linuxdeploy/linuxdeploy/releases/download/continuous/linuxdeploy-x86_64.AppImage
+          curl -fsSL --retry 5 --retry-all-errors -H "Authorization: Bearer ${GH_TOKEN}" -o linuxdeploy-plugin-qt-x86_64.AppImage https://github.com/linuxdeploy/linuxdeploy-plugin-qt/releases/download/continuous/linuxdeploy-plugin-qt-x86_64.AppImage
+          curl -fsSL --retry 5 --retry-all-errors -H "Authorization: Bearer ${GH_TOKEN}" -o runtime-x86_64 https://github.com/AppImage/type2-runtime/releases/download/continuous/runtime-x86_64
           chmod +x linuxdeploy-x86_64.AppImage linuxdeploy-plugin-qt-x86_64.AppImage
           export APPIMAGE_EXTRACT_AND_RUN=1
           export ARCH=x86_64
@@ -72,6 +75,7 @@ jobs:
           export QMAKE="$(command -v qmake6 || echo /usr/lib/qt6/bin/qmake)"
           export EXTRA_QT_PLUGINS=svg
           export LDAI_OUTPUT="onlyArchitect-linux-x64.AppImage"
+          export LDAI_RUNTIME_FILE="$PWD/runtime-x86_64"
           ./linuxdeploy-x86_64.AppImage \
             --appdir AppDir \
             --executable AppDir/usr/bin/onlyarchitect-gui \
@@ -186,7 +190,7 @@ jobs:
           tar -xzf mdbtools-1.0.1.tar.gz
           (
             cd mdbtools-1.0.1
-            sed -i 's/LDFLAGS="\$LDFLAGS -no-undefined"//g' configure
+            sed -i 's/LDFLAGS="\$LDFLAGS -no-undefined"//g; s/CFLAGS="\$CFLAGS -D_spawnv=spawnv"//g; s/LOCALE_T=locale_t/LOCALE_T=_locale_t/g' configure
             CFLAGS="-O2 -std=gnu11 -Wno-error=implicit-function-declaration -Wno-error=incompatible-pointer-types" \
               ./configure --prefix=/ucrt64 --disable-man --disable-shared --enable-static --disable-glib --with-bash-completion-dir=no
             make -j$(nproc) -C include
