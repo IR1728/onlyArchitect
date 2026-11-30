@@ -1,4 +1,5 @@
 #include "ea/editor/EditCommands.hpp"
+#include <unordered_map>
 #include <unordered_set>
 #include "ea/validation/ConnectionRules.hpp"
 
@@ -292,6 +293,39 @@ void ChangeGeometryCommand::execute() {
 
 void ChangeGeometryCommand::undo() {
     applyAll(Side::Before);
+}
+
+// ============================================================================
+// ChangeLinkRoutesCommand
+// ============================================================================
+
+ChangeLinkRoutesCommand::ChangeLinkRoutesCommand(EditContext ctx, std::vector<LinkRouteChange> changes)
+    : m_ctx(ctx), m_changes(std::move(changes)) {}
+
+std::string ChangeLinkRoutesCommand::description() const {
+    return "Trazar " + std::to_string(m_changes.size()) + " relaciones";
+}
+
+void ChangeLinkRoutesCommand::apply(bool after) {
+    // Persisted with the diagram on save, like the symbols' geometry
+    std::unordered_map<int, const LinkRouteChange*> byConnector;
+    for (const auto& c : m_changes) byConnector[c.connectorId] = &c;
+    for (const auto& link : m_ctx.diagram->GetDiagramLinks()) {
+        if (!link) continue;
+        auto it = byConnector.find(link->GetConnectorID());
+        if (it == byConnector.end()) continue;
+        link->SetPath(after ? it->second->afterPath : it->second->beforePath);
+        link->SetGeometry(after ? it->second->afterGeometry : it->second->beforeGeometry);
+        m_ctx.observer.connectorChanged(link->GetConnectorID());
+    }
+}
+
+void ChangeLinkRoutesCommand::execute() {
+    apply(true);
+}
+
+void ChangeLinkRoutesCommand::undo() {
+    apply(false);
 }
 
 // ============================================================================

@@ -39,7 +39,7 @@ std::string PlantUMLExporter::ExportDiagram(const Diagram& diagram, Repository& 
         else if (elem->GetType() == ObjectType::Note) type_kw = "note";
 
         if (elem->GetType() == ObjectType::Note) {
-            uml << "note \"" << utils::replace_all(elem->GetNotes(), "\n", "\\n") << "\" as Note_" << elem->GetElementID() << "\n\n";
+            uml << "note \"" << utils::replace_all(elem->GetNotes(), "\n", "\\n") << "\" as E" << elem->GetElementID() << "\n\n";
             continue;
         }
 

@@ -14,6 +14,8 @@
 #include <QPainter>
 #include <QImage>
 #include <QtSvg/QSvgGenerator>
+#include <QSaveFile>
+#include <QByteArray>
 #include <QMenu>
 #include <QInputDialog>
 #include <QMessageBox>
@@ -945,8 +947,16 @@ void DiagramView::applyAutoLayout() {
         before.emplace(id, item->geometry());
     }
 
-    // The layout rewrites the DiagramObjects; the command moves the symbols (and can move them back)
-    ea::DiagramLayout::Layout(*m_diagram, m_repo, ea::LayoutAlgorithm::ForceDirected);
+    std::vector<ea::editor::LinkRouteChange> routes;
+    for (const auto& link : m_diagram->GetDiagramLinks()) {
+        if (link) routes.push_back({link->GetConnectorID(), link->GetPath(), link->GetGeometry(), {}, {}});
+    }
+
+    // The layout rewrites the DiagramObjects and the bend points; the commands apply them (and can undo them)
+    if (!ea::DiagramLayout::LayeredLayout(*m_diagram, m_repo)) {
+        emit editRejected("El diagrama de secuencia conserva su disposición: el orden vertical de los mensajes es su significado.");
+        return;
+    }
 
     std::vector<GeometryChange> changes;
     for (const auto& obj : m_diagram->GetDiagramObjects()) {
@@ -955,7 +965,22 @@ void DiagramView::applyAutoLayout() {
         const auto after = ElementGeometry::of(*obj);
         if (it != before.end() && !(after == it->second)) changes.push_back({obj->GetElementID(), it->second, after});
     }
-    pushGeometryChanges(std::move(changes));
+    for (auto& r : routes) {
+        for (const auto& link : m_diagram->GetDiagramLinks()) {
+            if (link && link->GetConnectorID() == r.connectorId) {
+                r.afterPath = link->GetPath();
+                r.afterGeometry = link->GetGeometry();
+                break;
+            }
+        }
+    }
+    std::erase_if(routes, [](const auto& r) { return r.beforePath == r.afterPath && r.beforeGeometry == r.afterGeometry; });
+
+    std::vector<std::shared_ptr<ea::editor::Command>> parts;
+    if (!changes.empty()) parts.push_back(std::make_shared<ea::editor::ChangeGeometryCommand>(editContext(), std::move(changes)));
+    if (!routes.empty()) parts.push_back(std::make_shared<ea::editor::ChangeLinkRoutesCommand>(editContext(), std::move(routes)));
+    if (parts.empty()) return;
+    if (run(std::make_shared<ea::editor::CompositeCommand>(std::move(parts), "Diseño automático"))) emit diagramGeometryCommitted();
 }
 
 void DiagramView::onRemoveElementRequested(int elementId) {
@@ -1369,6 +1394,19 @@ void DiagramView::exportToSvg(const QString& filePath) {
     for (auto* item : savedSelection) {
         if (item) item->setSelected(true);
     }
+}
+
+bool DiagramView::exportToTikz(const QString& filePath) {
+    if (!m_diagram) return false;
+
+    // The core renderer is Qt-free; Qt only handles the file. QSaveFile writes a temporary file and
+    // renames it on commit(), so a failed export never truncates an existing .tex.
+    const std::string latex = ea::DiagramRenderer().RenderToTikZ(*m_diagram, m_repo);
+    QSaveFile file(filePath);
+    if (!file.open(QIODevice::WriteOnly)) return false;
+    const QByteArray bytes = QByteArray::fromStdString(latex);
+    if (file.write(bytes) != bytes.size()) return false;
+    return file.commit();
 }
 
 void DiagramView::exportToPng(const QString& filePath) {

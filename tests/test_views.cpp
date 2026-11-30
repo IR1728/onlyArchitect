@@ -14,6 +14,9 @@
 #include <cstdlib>
 #include <iostream>
 #include "gui/MainWindow.hpp"
+#include "gui/DiagramView.hpp"
+#include "gui/RibbonBarWidget.hpp"
+#include "ea/repository/Repository.hpp"
 #include "gui/DarkTheme.hpp"
 #include "ea/repository/EapxImporter.hpp"
 
@@ -237,6 +240,53 @@ int main(int argc, char* argv[]) {
     store.removeUserLayout("Mi layout");
     assert(!store.hasUserLayout("Mi layout"));
     std::cout << "  - Clear, Default, guardar 'Mi layout', aplicarlo y listarlo en el diálogo: OK\n";
+
+    // 10. Exportación TikZ: botón en Publish > Imagen del Diagrama y escritura con QSaveFile
+    std::cout << "[TikZ] Verificando botón de la cinta y exportación...\n";
+    ribbon->setCurrentTab(ea::gui::RibbonBarWidget::TabPublish);
+    QToolButton* tikzButton = findButton(ribbonStack->currentWidget(), "TikZ");
+    assert(tikzButton && tikzButton->isEnabled() && "Publish tab must offer the TikZ export");
+    QPixmap publishPix(1440, 900);
+    window.render(&publishPix);
+    publishPix.save(configDir.filePath("view_publish_tikz.png"));
+    if (const char* shot = std::getenv("ONLYARCHITECT_SCREENSHOT_DIR"); shot && *shot) {
+        publishPix.save(QString::fromUtf8(shot) + "/view_publish_tikz.png");
+    }
+    // The MainWindow slot opens a modal file dialog; detach it and count the signal instead
+    QObject::disconnect(ribbon, &ea::gui::RibbonBarWidget::exportTikzClicked, &window, nullptr);
+    int tikzClicks = 0;
+    QObject::connect(ribbon, &ea::gui::RibbonBarWidget::exportTikzClicked, [&tikzClicks]() { ++tikzClicks; });
+    tikzButton->click();
+    assert(tikzClicks == 1);
+
+    {
+        ea::Repository tikzRepo;
+        assert(tikzRepo.CreateRepository(configDir.filePath("tikz.qea").toStdString()));
+        const int root = tikzRepo.GetModels().GetAt(0)->GetPackageID();
+        auto pkg = tikzRepo.CreatePackage(root, "Dominio");
+        ea::Element cls;
+        cls.SetType(ea::ObjectType::Class);
+        cls.SetName("Pedido");
+        cls.SetPackageID(pkg->GetPackageID());
+        auto pedido = tikzRepo.AddElement(cls);
+        auto diagram = tikzRepo.CreateDiagram(pkg->GetPackageID(), "Clases", ea::DiagramType::Logical);
+        auto obj = std::make_shared<ea::DiagramObject>();
+        obj->SetDiagramID(diagram->GetDiagramID());
+        obj->SetElementID(pedido->GetElementID());
+        obj->SetLeft(100); obj->SetRight(270); obj->SetTop(-80); obj->SetBottom(-180);
+        assert(tikzRepo.AddElementToDiagram(*diagram, obj));
+
+        DiagramView tikzView(diagram, tikzRepo);
+        const QString texPath = configDir.filePath("pedido.tex");
+        assert(tikzView.exportToTikz(texPath));
+        QFile tex(texPath);
+        assert(tex.open(QIODevice::ReadOnly));
+        const QByteArray content = tex.readAll();
+        assert(content.contains("\\begin{tikzpicture}[yscale=-1]"));
+        assert(content.contains("\\textbf{Pedido}"));
+        assert(!tikzView.exportToTikz(configDir.filePath("no/existe/pedido.tex")) && "unwritable path must fail");
+    }
+    std::cout << "  - Botón TikZ en Publish emite la señal; DiagramView::exportToTikz escribe el .tex: OK\n";
 
     std::cout << "==========================================\n";
     std::cout << " TODAS LAS VISTAS VERIFICADAS CON ÉXITO!  \n";

@@ -101,6 +101,8 @@ public:
     DiagramConnectorItem* connectorItem(int connectorId) const;
 
     void exportToSvg(const QString& filePath);
+    // Writes the diagram as a LaTeX/TikZ document; false if the file cannot be written
+    bool exportToTikz(const QString& filePath);
     void exportToPng(const QString& filePath);
     void setShowCanvasTitle(bool show);
     bool showCanvasTitle() const { return m_showCanvasTitle; }

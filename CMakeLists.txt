@@ -74,6 +74,7 @@ set(ONLYARCHITECT_SOURCES
     src/repository/Repository.cpp
     src/diagram/DiagramRenderer.cpp
     src/diagram/DiagramLayout.cpp
+    src/diagram/LayeredLayout.cpp
     src/diagram/UmlDiagramKinds.cpp
     src/diagram/DiagramPalette.cpp
     src/diagram/SequenceModel.cpp
@@ -81,6 +82,7 @@ set(ONLYARCHITECT_SOURCES
     src/xmi/XmiMapping.cpp
     src/xmi/XmiExport.cpp
     src/xmi/XmiImport.cpp
+    src/puml/PumlImport.cpp
     src/editor/ElementSnapshot.cpp
     src/editor/FeatureText.cpp
     src/editor/CanvasGeometry.cpp
@@ -92,6 +94,7 @@ set(ONLYARCHITECT_SOURCES
     src/validation/ModelValidator.cpp
     src/export/Exporters.cpp
     src/export/ModelDocExporter.cpp
+    src/tikz/TikzDocument.cpp
     src/desktop/DesktopAnalysisService.cpp
     src/desktop/CollaborationService.cpp
 )
@@ -125,6 +128,9 @@ target_link_libraries(test_editor PRIVATE onlyarchitect_core)
 add_executable(test_validation tests/test_validation.cpp)
 target_link_libraries(test_validation PRIVATE onlyarchitect_core)
 
+add_executable(test_tikz tests/test_tikz.cpp)
+target_link_libraries(test_tikz PRIVATE onlyarchitect_core)
+
 add_executable(test_palette tests/test_palette.cpp)
 target_link_libraries(test_palette PRIVATE onlyarchitect_core)
 
@@ -136,6 +142,10 @@ target_link_libraries(test_sequence PRIVATE onlyarchitect_core)
 
 add_executable(test_xmi tests/test_xmi.cpp)
 target_link_libraries(test_xmi PRIVATE onlyarchitect_core)
+add_executable(test_layout tests/test_layout.cpp)
+target_link_libraries(test_layout PRIVATE onlyarchitect_core)
+add_executable(test_puml tests/test_puml.cpp)
+target_link_libraries(test_puml PRIVATE onlyarchitect_core)
 
 add_executable(test_canvas_geometry tests/test_canvas_geometry.cpp)
 target_link_libraries(test_canvas_geometry PRIVATE onlyarchitect_core)
@@ -317,9 +327,12 @@ set(ONLYARCHITECT_ALL_TESTS
     test_editor
     test_validation
     test_palette
+    test_tikz
     test_features
     test_sequence
     test_xmi
+    test_puml
+    test_layout
     test_canvas_geometry
     test_simulation_and_patterns
     test_collaboration

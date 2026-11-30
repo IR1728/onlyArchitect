@@ -1,6 +1,7 @@
 #include "ea/diagram/DiagramRenderer.hpp"
 #include "ea/diagram/CoordinateSystem.hpp"
 #include "ea/core/Utils.hpp"
+#include "ea/tikz/TikzDocument.hpp"
 #include <sstream>
 #include <fstream>
 #include <cmath>
@@ -454,6 +455,198 @@ void cairo_draw_connector(cairo_t* cr, const Diagram& diagram, const DiagramLink
 
 } // namespace
 
+// ---- TikZ backend (ea::tikz): same geometry, Z-order, Nord tokens and M3 metrics as the SVG above.
+// Gradients and the drop shadow are not reproduced; the header is a flat band with a divider.
+namespace {
+
+namespace tikz = ea::tikz;
+
+tikz::Color tikz_hex(const char* value) { return tikz::Color::FromHex(value); }
+
+tikz::Style tikz_shape(const char* fill, const char* stroke, double width = 1.0) {
+    tikz::Style style;
+    style.fill = tikz_hex(fill);
+    style.stroke = tikz_hex(stroke);
+    style.thickness = width;
+    return style;
+}
+
+tikz::Style tikz_line(const char* stroke, double width = 1.0) {
+    tikz::Style style;
+    style.stroke = tikz_hex(stroke);
+    style.thickness = width;
+    return style;
+}
+
+// Visibility glyph and signature on one monospace line; the type follows after " : "
+void tikz_feature(tikz::Document& doc, const ScreenRect& r, double top, Scope scope, const std::string& signature,
+                  const std::string& type, const char* signature_color) {
+    const tikz::TextFormat mono{false, false, false, true};
+    doc.Text({r.x + m3::PadX, top}, std::string(1, visibility_char(scope)), tikz_hex(visibility_color(scope)), mono);
+
+    std::string text = signature;
+    if (!type.empty()) text += " : " + type;
+    doc.Text({r.x + m3::PadX + m3::Gutter, top}, text, tikz_hex(signature_color), mono);
+}
+
+// Arrow tips and dash pattern per connector type, mirroring RenderSVGConnector's marker choice
+void tikz_connector_style(const Connector& conn, tikz::Style& style) {
+    const ConnectorType type = conn.GetType();
+    constexpr const char* Stealth = "{Stealth}";
+    constexpr const char* OpenTriangle = "{Triangle[open]}";
+
+    if (type == ConnectorType::Generalization) {
+        style.arrowEnd = OpenTriangle;
+    } else if (type == ConnectorType::Realization) {
+        style.arrowEnd = OpenTriangle;
+        style.dash = "on 6pt off 4pt";
+    } else if (type == ConnectorType::Dependency || type == ConnectorType::Usage ||
+               type == ConnectorType::Abstraction || type == ConnectorType::UseCaseLink) {
+        style.arrowEnd = Stealth;
+        style.dash = "on 5pt off 5pt";
+    } else if (type == ConnectorType::ControlFlow || type == ConnectorType::ObjectFlow ||
+               type == ConnectorType::Transition || type == ConnectorType::CommunicationMessage ||
+               type == ConnectorType::Message) {
+        style.arrowEnd = Stealth;
+    } else if (type == ConnectorType::Composition) {
+        style.arrowStart = "{Diamond}";
+    } else if (type == ConnectorType::Aggregation) {
+        style.arrowStart = "{Diamond[open]}";
+    } else if (type == ConnectorType::NoteLink) {
+        style.dash = "on 3pt off 3pt";
+    } else if (conn.GetDirection() == "Source -> Destination" || conn.GetDirection() == "Bi-Directional") {
+        style.arrowEnd = Stealth;
+    }
+}
+
+void tikz_object(tikz::Document& doc, const DiagramObject& dobj, Repository& repo, const CoordinateSystem& coords) {
+    auto elem = repo.GetElementByID(dobj.GetElementID());
+    const ScreenRect r = coords.ToScreenRect(dobj);
+
+    const std::string name = elem ? elem->GetName() : ("ID: " + std::to_string(dobj.GetElementID()));
+    const ObjectType type = elem ? elem->GetType() : ObjectType::Class;
+    std::string stereotype = elem ? elem->GetStereotype() : "";
+    if (type == ObjectType::Interface && stereotype.empty()) stereotype = "interface";
+    const NodeStyle style = node_style(type);
+
+    const tikz::Point center{r.x + r.width / 2.0, r.y + r.height / 2.0};
+    const tikz::Point corner{r.x, r.y};
+
+    if (type == ObjectType::UseCase) {
+        doc.Ellipse(center, r.width / 2.0, r.height / 2.0, tikz_shape(style.body, style.accent));
+        doc.Text(center, name, tikz_hex(nord::OnSurface), {}, tikz::Anchor::Center);
+        return;
+    }
+
+    if (type == ObjectType::Note) {
+        doc.Rectangle(corner, r.width, r.height, tikz_shape(nord::NoteBody, nord::Warning));
+        const std::string text = elem ? elem->GetNotes() : name;
+        doc.Text({r.x + m3::PadX, r.y + m3::PadY}, text, tikz_hex(nord::OnSurface));
+        return;
+    }
+
+    if (type == ObjectType::InitialNode || type == ObjectType::FinalState) {
+        const double radius = std::min(r.width, r.height) / 2.0;
+        if (type == ObjectType::InitialNode) {
+            doc.Ellipse(center, radius, radius, tikz_shape(nord::OnSurface, nord::Primary, 1.5));
+        } else {
+            doc.Ellipse(center, radius, radius, tikz_shape(nord::SurfaceLowest, nord::OnSurface, 1.8));
+            doc.Ellipse(center, radius * 0.6, radius * 0.6, tikz_shape(nord::OnSurface, nord::OnSurface));
+        }
+        if (!name.empty()) {
+            doc.Text({center.x, r.y + r.height + 4.0}, name, tikz_hex(nord::OnSurface), {}, tikz::Anchor::North);
+        }
+        return;
+    }
+
+    if (type == ObjectType::Decision || type == ObjectType::MergeNode) {
+        doc.Polyline({{center.x, r.y}, {r.x + r.width, center.y}, {center.x, r.y + r.height}, {r.x, center.y}},
+                     tikz_shape(nord::SurfaceContainer, nord::Warning, 1.5), true);
+        return;
+    }
+
+    if (type == ObjectType::Action) {
+        const double radius = std::min(16.0, std::min(r.width, r.height) * 0.35);
+        doc.RoundedRectangle(corner, r.width, r.height, radius, tikz_shape(nord::SurfaceContainer, nord::Primary, 1.3));
+        doc.Text(center, name, tikz_hex(nord::OnSurface), {}, tikz::Anchor::Center);
+        return;
+    }
+
+    // UML card (class, interface, package, component, ...)
+    doc.RoundedRectangle(corner, r.width, r.height, m3::CornerRadius, tikz_shape(style.body, style.accent));
+
+    const double headerH = stereotype.empty() ? m3::HeaderH : m3::HeaderStereoH;
+    doc.Line({r.x, r.y + headerH}, {r.x + r.width, r.y + headerH}, tikz_line(nord::Secondary, 1.2));
+
+    double top = r.y + (stereotype.empty() ? 9.0 : 3.0);
+    if (!stereotype.empty()) {
+        doc.Text({center.x, top}, "<<" + stereotype + ">>",
+                 tikz_hex(type == ObjectType::Class ? nord::Primary : style.accent), {}, tikz::Anchor::North);
+        top += 18.0;
+    }
+    doc.Text({center.x, top}, name, tikz_hex(nord::OnSurface), tikz::TextFormat{true, false, false, false},
+             tikz::Anchor::North);
+
+    // Attribute and method compartments on the 4 px grid
+    double y = r.y + headerH;
+    const double bottom = r.y + r.height;
+    if (elem) {
+        const auto& attrs = elem->GetAttributes();
+        if (attrs.size() > 0) y += m3::PadY;
+        for (size_t i = 0; i < attrs.size() && y + m3::LineH <= bottom; ++i) {
+            auto attr = attrs.GetAt(static_cast<short>(i));
+            if (!attr) continue;
+            tikz_feature(doc, r, y, attr->GetVisibility(), attr->GetName(), attr->GetType(), nord::OnSurfaceVariant);
+            y += m3::LineH;
+        }
+        if (attrs.size() > 0) y += m3::PadY;
+
+        const auto& methods = elem->GetMethods();
+        if (methods.size() > 0 && y + m3::PadY + m3::LineH <= bottom) {
+            doc.Line({r.x, y}, {r.x + r.width, y}, tikz_line(nord::OutlineVariant));
+            y += m3::PadY;
+            for (size_t i = 0; i < methods.size() && y + m3::LineH <= bottom; ++i) {
+                auto meth = methods.GetAt(static_cast<short>(i));
+                if (!meth) continue;
+                tikz_feature(doc, r, y, meth->GetVisibility(), meth->GetName() + "()", meth->GetReturnType(), nord::OnSurface);
+                y += m3::LineH;
+            }
+        }
+    }
+}
+
+void tikz_connector(tikz::Document& doc, const DiagramLink& dlink, Repository& repo, const CoordinateSystem& coords) {
+    auto conn = repo.GetConnectorByID(dlink.GetConnectorID());
+    if (!conn) return;
+
+    auto diag = repo.GetDiagramByID(dlink.GetDiagramID());
+    std::vector<ScreenPoint> screen_pts = diag
+        ? build_connector_screen_points(*diag, dlink, *conn, coords)
+        : std::vector<ScreenPoint>{};
+    if (screen_pts.size() < 2) {
+        for (const auto& wp : dlink.ParseWaypoints()) {
+            screen_pts.push_back(coords.ToScreenPoint(wp.x, wp.y));
+        }
+    }
+    if (screen_pts.size() < 2) return;
+
+    tikz::Style style = tikz_line(nord::Secondary, 1.5);
+    tikz_connector_style(*conn, style);
+
+    std::vector<tikz::Point> path;
+    path.reserve(screen_pts.size());
+    for (const auto& p : screen_pts) path.push_back({p.x, p.y});
+    doc.Polyline(path, style);
+
+    if (!conn->GetName().empty()) {
+        const tikz::Point mid{(screen_pts[0].x + screen_pts[1].x) / 2.0,
+                              (screen_pts[0].y + screen_pts[1].y) / 2.0 - 6.0};
+        doc.Text(mid, conn->GetName(), tikz_hex(nord::OnSurfaceVariant), {}, tikz::Anchor::Center);
+    }
+}
+
+} // namespace
+
 DiagramRenderer::DiagramRenderer() = default;
 DiagramRenderer::~DiagramRenderer() = default;
 
@@ -750,6 +943,52 @@ void DiagramRenderer::RenderSVGConnector(std::ostringstream& svg, const DiagramL
         svg << "<text x=\"" << mid_x << "\" y=\"" << mid_y << "\" font-family=\"" << SansFamily << "\" font-size=\"11\" font-weight=\"500\" "
             << "text-anchor=\"middle\" fill=\"" << nord::OnSurfaceVariant << "\">" << utils::escape_xml(conn->GetName()) << "</text>\n";
     }
+}
+
+std::string DiagramRenderer::RenderToTikZ(const Diagram& diagram, Repository& repo) {
+    std::vector<std::shared_ptr<DiagramObject>> objects;
+    for (size_t i = 0; i < diagram.GetDiagramObjects().size(); ++i) {
+        objects.push_back(diagram.GetDiagramObjects().GetAt(static_cast<short>(i)));
+    }
+
+    std::vector<std::shared_ptr<DiagramLink>> links;
+    for (size_t i = 0; i < diagram.GetDiagramLinks().size(); ++i) {
+        links.push_back(diagram.GetDiagramLinks().GetAt(static_cast<short>(i)));
+    }
+
+    CoordinateSystem coords(50.0);
+    coords.ComputeBounds(objects, links);
+
+    std::stable_sort(objects.begin(), objects.end(), [&](const auto& a, const auto& b) {
+        if (!a || !b) return static_cast<bool>(a);
+        return z_layer_order(*a, repo) < z_layer_order(*b, repo);
+    });
+
+    ea::tikz::Document doc;
+    // Background: M3 surface-container-lowest, as in the SVG; without it the light Nord text is unreadable on paper
+    ea::tikz::Style background;
+    background.fill = tikz_hex(nord::SurfaceLowest);
+    doc.Rectangle({0.0, 0.0}, coords.GetCanvasWidth(), coords.GetCanvasHeight(), background);
+    doc.Text({20.0, 20.0}, diagram.GetName() + " (" + to_string(diagram.GetType()) + ")",
+             tikz_hex(nord::OnSurfaceVariant), ea::tikz::TextFormat{true, false, false, false});
+
+    for (const auto& obj : objects) {
+        if (obj) tikz_object(doc, *obj, repo, coords);
+    }
+    // Connectors last so arrowheads and labels are never hidden by element cards
+    for (const auto& link : links) {
+        if (link && !link->IsHidden()) tikz_connector(doc, *link, repo, coords);
+    }
+
+    return doc.Render(ea::tikz::Output::Standalone);
+}
+
+bool DiagramRenderer::RenderToTikZFile(const Diagram& diagram, Repository& repo, const std::string& output_path) {
+    const std::string content = RenderToTikZ(diagram, repo);
+    std::ofstream out(output_path);
+    if (!out.is_open()) return false;
+    out << content;
+    return static_cast<bool>(out);
 }
 
 bool DiagramRenderer::RenderToSVGFile(const Diagram& diagram, Repository& repo, const std::string& output_path) {

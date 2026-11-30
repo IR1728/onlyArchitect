@@ -387,10 +387,12 @@ QWidget* RibbonBarWidget::createPublishTab() {
     auto grpImage = new RibbonGroupWidget("Imagen del Diagrama", tabWidget);
     grpImage->addLargeButton("SVG", "image", [this]() { emit exportSvgClicked(); });
     grpImage->addLargeButton("PNG", "photo", [this]() { emit exportPngClicked(); });
+    grpImage->addLargeButton("TikZ", "functions", [this]() { emit exportTikzClicked(); });
     tabLayout->addWidget(grpImage);
 
     auto grpExchange = new RibbonGroupWidget("Intercambio", tabWidget);
     grpExchange->addLargeButton("PlantUML", "eco", [this]() { emit exportPlantUmlClicked(); });
+    grpExchange->addLargeButton("Importar PlantUML", "file_open", [this]() { emit importPlantUmlClicked(); });
     grpExchange->addLargeButton("JSON", "data_object", [this]() { emit exportJsonClicked(); });
     grpExchange->addLargeButton("Exportar XMI", "upload_file", [this]() { emit exportXmiClicked(); });
     grpExchange->addLargeButton("Importar XMI", "download", [this]() { emit importXmiClicked(); });

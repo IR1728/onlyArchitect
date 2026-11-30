@@ -1,4 +1,7 @@
 #include "ea/diagram/DiagramLayout.hpp"
+#include <algorithm>
+#include "ea/core/Utils.hpp"
+#include "ea/diagram/LayeredLayout.hpp"
 #include <cmath>
 #include <unordered_map>
 #include <vector>
@@ -7,6 +10,9 @@ namespace ea {
 
 void DiagramLayout::Layout(Diagram& diagram, Repository& repo, LayoutAlgorithm algo) {
     switch (algo) {
+        case LayoutAlgorithm::Layered:
+            LayeredLayout(diagram, repo);
+            break;
         case LayoutAlgorithm::ForceDirected:
             ForceDirectedLayout(diagram, repo);
             break;
@@ -162,9 +168,115 @@ void DiagramLayout::ForceDirectedLayout(Diagram& diagram, Repository& repo, int 
     }
 }
 
-void DiagramLayout::HierarchicalLayout(Diagram& diagram, [[maybe_unused]] Repository& repo) {
-    // Top-down layer assignment
-    GridLayout(diagram, 3, 220, 140);
+void DiagramLayout::HierarchicalLayout(Diagram& diagram, Repository& repo) {
+    LayeredLayout(diagram, repo);
+}
+
+namespace {
+
+// Symbols that can be drawn around others (their contents are laid out inside them)
+bool is_container(ObjectType t) {
+    switch (t) {
+        case ObjectType::Boundary:
+        case ObjectType::Package:
+        case ObjectType::Node:
+        case ObjectType::Device:
+        case ObjectType::ExecutionEnvironment:
+        case ObjectType::Component:
+        case ObjectType::ActivityPartition:
+        case ObjectType::State:
+        case ObjectType::StateMachine:
+        case ObjectType::Activity:
+            return true;
+        default:
+            return false;
+    }
+}
+
+// Removes the SX/SY/EX/EY anchor offsets: the new bend points decide where a line meets a symbol
+std::string without_anchors(const std::string& geometry) {
+    const auto dollar = geometry.find('$');
+    const std::string head = dollar == std::string::npos ? geometry : geometry.substr(0, dollar);
+    std::string out;
+    for (const auto& part : utils::split(head, ';')) {
+        const std::string key = part.substr(0, part.find('='));
+        if (part.empty() || key == "SX" || key == "SY" || key == "EX" || key == "EY") continue;
+        out += part + ";";
+    }
+    if (dollar != std::string::npos) out += geometry.substr(dollar);
+    return out;
+}
+
+} // namespace
+
+bool DiagramLayout::LayeredLayout(Diagram& diagram, Repository& repo) {
+    if (diagram.GetType() == DiagramType::Sequence || diagram.GetType() == DiagramType::Timing) return false;
+
+    struct Box {
+        std::shared_ptr<DiagramObject> obj;
+        int left, top, right, bottom; // screen coordinates
+        bool container;
+    };
+    std::vector<Box> boxes;
+    for (const auto& obj : diagram.GetDiagramObjects()) {
+        if (!obj) continue;
+        auto elem = repo.GetElementByID(obj->GetElementID());
+        const int left = std::min(obj->GetLeft(), obj->GetRight()), right = std::max(obj->GetLeft(), obj->GetRight());
+        const int top = -std::max(obj->GetTop(), obj->GetBottom()), bottom = -std::min(obj->GetTop(), obj->GetBottom());
+        boxes.push_back({obj, left, top, right, bottom, elem && is_container(elem->GetType())});
+    }
+    if (boxes.empty()) return false;
+
+    std::vector<layout::LayoutNode> nodes;
+    for (size_t i = 0; i < boxes.size(); ++i) {
+        const auto& b = boxes[i];
+        // The smallest container that encloses this symbol is drawn around it
+        int parent = 0;
+        long long parentArea = -1;
+        for (size_t j = 0; j < boxes.size(); ++j) {
+            const auto& c = boxes[j];
+            if (i == j || !c.container) continue;
+            const long long area = 1LL * (c.right - c.left) * (c.bottom - c.top);
+            const bool encloses = c.left <= b.left && c.right >= b.right && c.top <= b.top && c.bottom >= b.bottom &&
+                                  area > 1LL * (b.right - b.left) * (b.bottom - b.top);
+            if (encloses && (parentArea < 0 || area < parentArea)) {
+                parent = c.obj->GetElementID();
+                parentArea = area;
+            }
+        }
+        nodes.push_back({b.obj->GetElementID(), std::max(b.right - b.left, 20), std::max(b.bottom - b.top, 20), parent});
+    }
+
+    std::vector<layout::LayoutEdge> edges;
+    std::unordered_map<int, std::shared_ptr<DiagramLink>> links;
+    for (const auto& link : diagram.GetDiagramLinks()) {
+        if (!link || link->IsHidden()) continue;
+        auto conn = repo.GetConnectorByID(link->GetConnectorID());
+        if (!conn) continue;
+        edges.push_back({link->GetConnectorID(), conn->GetClientID(), conn->GetSupplierID(),
+                         layout::client_above(conn->GetType(), conn->GetStereotype())});
+        links[link->GetConnectorID()] = link;
+    }
+
+    const auto result = layout::layered_layout(nodes, edges);
+    std::unordered_map<int, const layout::NodePlacement*> placed;
+    for (const auto& p : result.nodes) placed[p.id] = &p;
+    for (const auto& b : boxes) {
+        auto it = placed.find(b.obj->GetElementID());
+        if (it == placed.end()) continue;
+        const auto& p = *it->second;
+        b.obj->SetLeft(p.x);
+        b.obj->SetRight(p.x + p.width);
+        b.obj->SetTop(-p.y);
+        b.obj->SetBottom(-(p.y + p.height));
+    }
+    for (const auto& r : result.routes) {
+        auto it = links.find(r.id);
+        if (it == links.end()) continue;
+        it->second->SetPath(layout::to_ea_path(r.points));
+        it->second->SetGeometry(without_anchors(it->second->GetGeometry()));
+    }
+    return true;
 }
 
 } // namespace ea
