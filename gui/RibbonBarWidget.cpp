@@ -284,6 +284,7 @@ QWidget* RibbonBarWidget::createInicioTab() {
     auto grpAppearance = new RibbonGroupWidget("Vista", tabWidget);
     grpAppearance->addLargeButton("Tema", "palette", [this]() { emit visualStyleClicked(); });
     grpAppearance->addSmallButton("Pantalla Completa", "fullscreen", [this]() { emit fullScreenClicked(); });
+    grpAppearance->addSmallButton("Actualizar", "system_update", [this]() { emit checkUpdatesClicked(); });
     grpAppearance->addSmallButton("Acerca de", "help", [this]() { emit helpClicked(); });
     tabLayout->addWidget(grpAppearance);
 
@@ -416,6 +417,7 @@ QWidget* RibbonBarWidget::createSettingsTab() {
     auto grpTools = new RibbonGroupWidget("Herramientas", tabWidget);
     grpTools->addLargeButton("Multijugador", "dns", [this]() { emit serverConnectionClicked(); });
     grpTools->addLargeButton("Consola SQL", "database", [this]() { emit showSqlConsoleClicked(); });
+    grpTools->addLargeButton("Actualizar", "system_update", [this]() { emit checkUpdatesClicked(); });
     grpTools->addLargeButton("Acerca de", "help", [this]() { emit helpClicked(); });
     tabLayout->addWidget(grpTools);
 

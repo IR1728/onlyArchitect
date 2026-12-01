@@ -2,10 +2,14 @@
 #include "MainWindow.hpp"
 #include "DarkTheme.hpp"
 
+#ifndef ONLYARCHITECT_VERSION
+#define ONLYARCHITECT_VERSION "1.0.6"
+#endif
+
 int main(int argc, char* argv[]) {
     QApplication app(argc, argv);
     app.setApplicationName("onlyArchitect Studio");
-    app.setApplicationVersion("1.0.0");
+    app.setApplicationVersion(ONLYARCHITECT_VERSION);
     app.setOrganizationName("onlyArchitect");
 
     // Material Design 3 on Nord: Fusion style, M3 palette and type scale, dynamic color from a seed

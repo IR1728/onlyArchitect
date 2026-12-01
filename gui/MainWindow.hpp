@@ -29,6 +29,7 @@
 #include "TeamSyncServer.hpp"
 #include "TeamSyncClient.hpp"
 #include "CollaborationWidgets.hpp"
+#include "AutoUpdater.hpp"
 #include "ea/diagram/UmlDiagramKinds.hpp"
 
 class MainWindow : public QMainWindow {
@@ -215,4 +216,5 @@ private:
     ea::gui::TeamSyncClient* m_syncClient{nullptr};
     QTimer* m_syncPushTimer{nullptr};
     bool m_applyingRemoteSync{false};
+    ea::gui::AutoUpdater* m_autoUpdater{nullptr};
 };

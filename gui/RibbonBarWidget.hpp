@@ -60,6 +60,7 @@ signals:
     void showSqlConsoleClicked();
     void visualStyleClicked();
     void fullScreenClicked();
+    void checkUpdatesClicked();
     void helpClicked();
     void showModelBuilderClicked();
     void windowSelectorRequested(int selector);

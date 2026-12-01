@@ -21,7 +21,9 @@ jobs:
           sudo apt-get install -y build-essential cmake pkg-config libsqlite3-dev libcairo2-dev qt6-base-dev qt6-base-dev-tools qt6-svg-dev libfuse2 file mdbtools
       - name: Build & Test
         run: |
-          cmake -B build -DCMAKE_BUILD_TYPE=Release
+          VER="${GITHUB_REF_NAME#v}"
+          if ! echo "$VER" | grep -Eq '^[0-9]+\.[0-9]+'; then VER="1.0.6"; fi
+          cmake -B build -DCMAKE_BUILD_TYPE=Release -DONLYARCHITECT_VERSION="$VER"
           cmake --build build -j$(nproc)
           ctest --test-dir build --output-on-failure
       - name: Build Debian/Ubuntu (.deb) installer
@@ -107,16 +109,22 @@ jobs:
       - name: Build & Test
         run: |
           QT_PREFIX="$(brew --prefix qt@6)"
-          cmake -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$QT_PREFIX"
+          VER="${GITHUB_REF_NAME#v}"
+          if ! echo "$VER" | grep -Eq '^[0-9]+\.[0-9]+'; then VER="1.0.6"; fi
+          cmake -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$QT_PREFIX" -DONLYARCHITECT_VERSION="$VER"
           cmake --build build -j$(sysctl -n hw.ncpu)
           ctest --test-dir build --output-on-failure
       - name: Build self-contained onlyArchitect.app & DMG
         run: |
           QT_PREFIX="$(brew --prefix qt@6)"
           MDB_PREFIX="$(brew --prefix mdbtools)"
+          VER="${GITHUB_REF_NAME#v}"
+          if ! echo "$VER" | grep -Eq '^[0-9]+\.[0-9]+'; then VER="1.0.6"; fi
           APP_BUNDLE="pkg/onlyArchitect.app"
           mkdir -p "$APP_BUNDLE/Contents/MacOS" "$APP_BUNDLE/Contents/Frameworks" "$APP_BUNDLE/Contents/Resources/fonts"
           cp packaging/macos/Info.plist "$APP_BUNDLE/Contents/Info.plist"
+          /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $VER" "$APP_BUNDLE/Contents/Info.plist"
+          /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $VER" "$APP_BUNDLE/Contents/Info.plist"
           cp build/onlyarchitect-gui build/onlyarchitect build/onlyarchitect-server "$APP_BUNDLE/Contents/MacOS/"
           cp "$MDB_PREFIX/bin/mdb-schema" "$MDB_PREFIX/bin/mdb-tables" "$MDB_PREFIX/bin/mdb-export" "$APP_BUNDLE/Contents/MacOS/"
           cp -r build/fonts/* "$APP_BUNDLE/Contents/Resources/fonts/"
@@ -205,7 +213,9 @@ jobs:
       - name: Build & Test
         shell: msys2 {0}
         run: |
-          cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+          VER="${GITHUB_REF_NAME#v}"
+          if ! echo "$VER" | grep -Eq '^[0-9]+\.[0-9]+'; then VER="1.0.6"; fi
+          cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DONLYARCHITECT_VERSION="$VER"
           cmake --build build -j$(nproc)
           ctest --test-dir build --output-on-failure
       - name: Bundle Windows self-contained folder & Portable ZIP
@@ -257,7 +267,7 @@ jobs:
         with:
           path: artifacts
           merge-multiple: true
-      - name: Verify all 5 release installers exist
+      - name: Verify all 5 release installers exist & generate SHA256SUMS.txt
         run: |
           ls -lh artifacts
           for f in \
@@ -268,6 +278,13 @@ jobs:
             onlyArchitect-linux-x64.deb; do
             test -s "artifacts/$f" || { echo "Missing release asset: $f" >&2; exit 1; }
           done
+          (cd artifacts && sha256sum \
+            onlyArchitect-Setup-windows-x64.exe \
+            onlyArchitect-windows-x64-portable.zip \
+            onlyArchitect-macos-arm64.dmg \
+            onlyArchitect-linux-x64.AppImage \
+            onlyArchitect-linux-x64.deb > SHA256SUMS.txt)
+          cat artifacts/SHA256SUMS.txt
       - uses: softprops/action-gh-release@v2
         with:
           name: "onlyArchitect ${{ github.ref_name }}"
@@ -289,3 +306,4 @@ jobs:
             artifacts/onlyArchitect-macos-arm64.dmg
             artifacts/onlyArchitect-linux-x64.AppImage
             artifacts/onlyArchitect-linux-x64.deb
+            artifacts/SHA256SUMS.txt

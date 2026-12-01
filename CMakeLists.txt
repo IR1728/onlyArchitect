@@ -1,5 +1,7 @@
 cmake_minimum_required(VERSION 3.20)
-project(onlyArchitect VERSION 1.0.0 LANGUAGES CXX)
+project(onlyArchitect VERSION 1.0.6 LANGUAGES CXX)
+
+set(ONLYARCHITECT_VERSION "${PROJECT_VERSION}" CACHE STRING "Application release version string")
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -230,6 +232,8 @@ set(ONLYARCHITECT_GUI_CORE_SOURCES
     gui/CollaborationWidgets.cpp
     gui/WorkspaceLayouts.hpp
     gui/WorkspaceLayouts.cpp
+    gui/AutoUpdater.hpp
+    gui/AutoUpdater.cpp
 )
 
 # Material Symbols Rounded variable font (FILL, GRAD, opsz, wght), loaded at runtime by
@@ -249,6 +253,9 @@ target_link_libraries(onlyarchitect_gui_core PUBLIC
     Qt6::Svg
     Qt6::SvgWidgets
     Qt6::Network
+)
+target_compile_definitions(onlyarchitect_gui_core PUBLIC
+    ONLYARCHITECT_VERSION="${ONLYARCHITECT_VERSION}"
 )
 
 add_executable(onlyarchitect-gui gui/main.cpp)
@@ -294,6 +301,9 @@ target_link_libraries(test_canvas PRIVATE onlyarchitect_gui_core)
 
 add_executable(test_design_workflows tests/test_design_workflows.cpp)
 target_link_libraries(test_design_workflows PRIVATE onlyarchitect_gui_core)
+
+add_executable(test_updater tests/test_updater.cpp)
+target_link_libraries(test_updater PRIVATE onlyarchitect_gui_core)
 
 add_executable(onlyarchitect-server
     server/main.cpp
@@ -349,6 +359,7 @@ set(ONLYARCHITECT_ALL_TESTS
     test_xmi_gui
     test_canvas
     test_design_workflows
+    test_updater
 )
 foreach(_test ${ONLYARCHITECT_ALL_TESTS})
     if (MSVC)

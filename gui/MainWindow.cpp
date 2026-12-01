@@ -146,6 +146,9 @@ MainWindow::MainWindow(QWidget* parent)
     if (m_layoutStore.loadOnStartup()) {
         applyWorkspaceLayout(m_layoutStore.lastApplied());
     }
+
+    m_autoUpdater = new ea::gui::AutoUpdater(this, this);
+    m_autoUpdater->scheduleStartupCheck();
 }
 
 MainWindow::~MainWindow() = default;
@@ -208,6 +211,9 @@ void MainWindow::createRibbon() {
     connect(m_ribbonBar, &ea::gui::RibbonBarWidget::visualStyleClicked, this, &MainWindow::chooseThemeSeed);
     connect(m_ribbonBar, &ea::gui::RibbonBarWidget::fullScreenClicked, this, [this]() {
         isFullScreen() ? showNormal() : showFullScreen();
+    });
+    connect(m_ribbonBar, &ea::gui::RibbonBarWidget::checkUpdatesClicked, this, [this]() {
+        if (m_autoUpdater) m_autoUpdater->checkForUpdates(false);
     });
     connect(m_ribbonBar, &ea::gui::RibbonBarWidget::helpClicked, this, &MainWindow::onAboutTriggered);
     connect(m_ribbonBar->workspaceMenu(), &QMenu::aboutToShow, this, &MainWindow::populateWorkspaceMenu);
@@ -1247,10 +1253,12 @@ void MainWindow::onTogglePanTriggered(bool checked) {
 }
 
 void MainWindow::onAboutTriggered() {
+    const QString ver = ea::gui::updater::currentAppVersion();
     QMessageBox::about(this, "onlyArchitect Studio",
-        "<h3>onlyArchitect Studio 1.0</h3>"
-        "<p>Suite nativa de modelado y arquitectura de software basada en C++20 y Qt 6.</p>"
-        "<p>Herramienta completa de modelado con Ribbon, Start Page, Toolbox, Browser, Properties y Diagram Editor.</p>");
+        QStringLiteral("<h3>onlyArchitect Studio v%1</h3>"
+                       "<p>Suite nativa de modelado y arquitectura de software UML 2.5.1 basada en C++20 y Qt 6.</p>"
+                       "<p>Incluye importación nativa .eap/.eapx, colaboración LAN/VPN y actualizaciones automáticas verificadas por SHA-256.</p>")
+            .arg(ver));
 }
 
 void MainWindow::onDiagramDoubleClicked(int diagramId) {
@@ -1316,7 +1324,7 @@ void MainWindow::onDiagramDoubleClicked(int diagramId) {
 
         switchWorkspace(WorkspaceDiagram);
         if (!d->GetDiagramObjects().empty()) {
-            QTimer::singleShot(0, view, [view]() { view->fitInView(); });
+            QTimer::singleShot(0, view, [view]() { view->fitInitialView(); });
         }
     }
 }

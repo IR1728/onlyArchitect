@@ -12,7 +12,10 @@ LicenseFile=..\..\LICENSE
 DefaultDirName={autopf}\onlyArchitect Studio
 DefaultGroupName=onlyArchitect Studio
 AllowNoIcons=yes
+PrivilegesRequired=lowest
 PrivilegesRequiredOverridesAllowed=dialog
+CloseApplications=yes
+RestartApplications=yes
 OutputDir=..\..\dist-installers
 OutputBaseFilename=onlyArchitect-Setup-windows-x64
 Compression=lzma2/max
@@ -46,4 +49,4 @@ Root: HKA; Subkey: "Software\Classes\onlyArchitect.QeaFile\DefaultIcon"; ValueTy
 Root: HKA; Subkey: "Software\Classes\onlyArchitect.QeaFile\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\onlyarchitect-gui.exe"" ""%1"""; Tasks: associateqea
 
 [Run]
-Filename: "{app}\onlyarchitect-gui.exe"; Description: "{cm:LaunchProgram,onlyArchitect Studio}"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\onlyarchitect-gui.exe"; Description: "{cm:LaunchProgram,onlyArchitect Studio}"; Flags: nowait postinstall
