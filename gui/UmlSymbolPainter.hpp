@@ -22,6 +22,7 @@ struct FeatureLine {
 struct SymbolContent {
     ea::ObjectType type{ea::ObjectType::Class};
     int ntype{0};       // EA t_object.NType (e.g., 102=FlowFinal, Event 0=Send/1=Accept)
+    bool isContainer{false}; // True only when this element actually contains child nodes on the diagram
     QString name;
     QString stereotype; // without guillemets
     QString notes;      // Note text

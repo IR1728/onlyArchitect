@@ -51,6 +51,7 @@ public:
     void zoomOut();
     void resetZoom();
     void fitInView();
+    void fitInitialView();
     double zoom() const;
     void setZoom(double factor);
 
@@ -158,6 +159,7 @@ private:
     void modelEdited() override;
 
     void applySymbolStyle(DiagramElementItem* item) const;
+    void refreshContainerFlags();
     std::vector<const ea::Connector*> diagramMessages() const;
     void refreshActivations();
 

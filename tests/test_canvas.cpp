@@ -201,6 +201,38 @@ int main(int argc, char* argv[]) {
     const int steps = view->undoStack()->count();
     assert(!view->placeElement(loose, QPointF(800, 300)) && !refused.isEmpty() && view->undoStack()->count() == steps);
     std::cout << "  ✓ Explorer → canvas: placed where dropped with its relationships; undo; no duplicates\n";
+
+    // 6. Activity container detection, ExceptionHandler/InterruptFlow types, and initial zoom floor
+    assert(ea::object_type_from_string("ExceptionHandler") == ea::ObjectType::ExceptionHandler);
+    assert(ea::to_string(ea::ObjectType::ExceptionHandler) == "ExceptionHandler");
+    assert(ea::connector_type_from_string("InterruptFlow") == ea::ConnectorType::InterruptFlow);
+    assert(ea::to_string(ea::ConnectorType::InterruptFlow) == "InterruptFlow");
+
+    const int leafActId = view->addElement(ea::ObjectType::Activity,
+        "Muestra GUIConsultarEspaciosDisponibles con sus campos actividades", QPointF(100, 900));
+    const int parentActId = view->addElement(ea::ObjectType::Activity,
+        "Error de conexion a la base de datos", QPointF(400, 900));
+    const int handlerId = view->addElement(ea::ObjectType::ExceptionHandler,
+        "Muestra mensaje de error de conexión con la base de datos", QPointF(415, 925));
+    auto* leafActItem = view->elementItem(leafActId);
+    auto* parentActItem = view->elementItem(parentActId);
+    auto* handlerItem = view->elementItem(handlerId);
+    assert(leafActItem && parentActItem && handlerItem);
+    leafActItem->applyGeometry({100, -900, 247, -998});      // 147x98 leaf Activity (no children)
+    parentActItem->applyGeometry({400, -900, 580, -1040});   // 180x140 container Activity
+    handlerItem->applyGeometry({415, -925, 550, -1000});     // 135x75 child inside parentAct
+    view->saveDiagramLayout();
+    view->reloadDiagram();
+    leafActItem = view->elementItem(leafActId);
+    parentActItem = view->elementItem(parentActId);
+    assert(leafActItem && !leafActItem->isContainer() && "leaf 147x98 Activity must NOT be treated as a container");
+    assert(parentActItem && parentActItem->isContainer() && "Activity containing ExceptionHandler MUST be a container");
+
+    // Tall diagram initial zoom stays readable (>= 0.85) instead of shrinking to tiny 40%
+    view->addElement(ea::ObjectType::Activity, "Bottom Step", QPointF(200, 2200));
+    view->fitInitialView();
+    assert(view->zoom() >= 0.84 && view->zoom() <= 1.01);
+    std::cout << "  ✓ Activity container detection, ExceptionHandler/InterruptFlow, and readable initial zoom\n";
     } // Close MainWindow & SQLite handle before removing temp .qea (required on Windows)
 
     std::error_code ec;

@@ -45,6 +45,7 @@ UmlGlyph umlElementGlyph(ObjectType type) {
         case ObjectType::JoinNode: return {"call_merge", c.onSurface};
         case ObjectType::ObjectNode: return {"view_in_ar", c.secondary};
         case ObjectType::ActivityPartition: return {"view_stream", c.secondary};
+        case ObjectType::ExceptionHandler: return {"bolt", c.warning};
         case ObjectType::Event: return {"bolt", c.warning};
         // Interactions
         case ObjectType::Lifeline: return {"view_column", c.primary};
@@ -83,6 +84,7 @@ UmlGlyph umlRelationshipGlyph(ConnectorType type) {
         case ConnectorType::ControlFlow:
         case ConnectorType::Transition: return {"arrow_right_alt", c.secondary};
         case ConnectorType::ObjectFlow: return {"double_arrow", c.secondary};
+        case ConnectorType::InterruptFlow: return {"bolt", c.warning};
         case ConnectorType::Message:
         case ConnectorType::CommunicationMessage: return {"send", c.primary};
         case ConnectorType::Nesting: return {"add_circle", c.secondary};

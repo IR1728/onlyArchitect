@@ -164,6 +164,7 @@ void DiagramView::reloadDiagram() {
     for (const auto& link : m_diagram->GetDiagramLinks()) {
         if (link && !link->IsHidden()) connectorShown(link, m_repo.GetConnectorByID(link->GetConnectorID()));
     }
+    refreshContainerFlags();
     refreshActivations();
 
     // Set scene bounds
@@ -317,6 +318,65 @@ void DiagramView::fitInView() {
     }
 }
 
+void DiagramView::fitInitialView() {
+    QRectF r = m_scene->itemsBoundingRect();
+    if (r.isEmpty()) return;
+
+    const QSize vp = viewport() ? viewport()->size() : QSize(1024, 720);
+    const double vw = std::max(200.0, static_cast<double>(vp.width()));
+    const double vh = std::max(200.0, static_cast<double>(vp.height()));
+    const double fitW = vw / (r.width() + 80.0);
+    const double fitH = vh / (r.height() + 80.0);
+    const double fitAll = std::min(fitW, fitH);
+
+    if (fitAll >= 0.78) {
+        setZoom(std::min(fitAll, 1.0));
+        centerOn(r.center());
+    } else {
+        // Tall/large diagrams (e.g. multi-step Activity or Use Case diagrams): open at a readable
+        // zoom near 85-100% anchored at the top-center instead of shrinking text to unreadable 40%.
+        const double z = std::clamp(fitW, 0.85, 1.0);
+        setZoom(z);
+        centerOn(r.center().x(), r.top() + (vh / (2.0 * z)) - 28.0);
+    }
+}
+
+void DiagramView::refreshContainerFlags() {
+    for (auto& [idA, itemA] : m_elementItems) {
+        if (!itemA || !itemA->getElement()) continue;
+        const auto typeA = itemA->getElement()->GetType();
+        if (typeA != ea::ObjectType::Activity && typeA != ea::ObjectType::Package) {
+            itemA->setIsContainer(false);
+            continue;
+        }
+        const auto boxA = itemA->sceneBox();
+        const double areaA = boxA.width() * boxA.height();
+        bool hasChild = false;
+        for (const auto& [idB, itemB] : m_elementItems) {
+            if (idB == idA || !itemB || !itemB->getElement()) continue;
+            const auto typeB = itemB->getElement()->GetType();
+            if (typeB == ea::ObjectType::ActivityPartition || typeB == ea::ObjectType::Boundary) continue;
+            // Direct model parent-child relationship on the same diagram
+            if (itemB->getElement()->GetParentID() == idA) {
+                hasChild = true;
+                break;
+            }
+            // Or geometric containment (B strictly smaller and centered inside A)
+            const auto boxB = itemB->sceneBox();
+            const double areaB = boxB.width() * boxB.height();
+            const double cx = (boxB.left + boxB.right) * 0.5;
+            const double cy = (boxB.top + boxB.bottom) * 0.5;
+            if (areaB < areaA * 0.92 &&
+                cx > boxA.left + 4.0 && cx < boxA.right - 4.0 &&
+                cy > boxA.top + 4.0 && cy < boxA.bottom - 4.0) {
+                hasChild = true;
+                break;
+            }
+        }
+        itemA->setIsContainer(hasChild);
+    }
+}
+
 void DiagramView::setSnapToGrid(bool on) {
     m_scene->setProperty("snapToGrid", on);
 }
@@ -456,6 +516,7 @@ void DiagramView::elementHidden(int elementId) {
     m_scene->removeItem(item);
     m_elementItems.erase(it);
     delete item;
+    refreshContainerFlags();
     emit diagramModified();
 }
 
@@ -488,6 +549,7 @@ void DiagramView::connectorHidden(int connectorId) {
 
 void DiagramView::geometryChanged(int elementId, const ElementGeometry& geometry) {
     if (auto* item = elementItem(elementId)) item->applyGeometry(geometry);
+    refreshContainerFlags();
     emit diagramModified();
 }
 

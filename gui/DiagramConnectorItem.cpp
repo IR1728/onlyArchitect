@@ -49,7 +49,7 @@ int DiagramConnectorItem::getConnectorId() const {
 }
 
 QRectF DiagramConnectorItem::boundingRect() const {
-    return shape().boundingRect().adjusted(-25, -25, 50, 50);
+    return shape().boundingRect().adjusted(-85, -45, 85, 55);
 }
 
 QPainterPath DiagramConnectorItem::shape() const {
@@ -328,9 +328,32 @@ void DiagramConnectorItem::updatePosition() {
     prepareGeometryChange();
     m_path = QPainterPath();
     if (!points.empty()) {
-        m_path.moveTo(points.front());
-        for (size_t i = 1; i < points.size(); ++i) {
-            m_path.lineTo(points[i]);
+        const ea::ConnectorType ctype = m_conn ? m_conn->GetType() : ea::ConnectorType::Association;
+        if (ctype == ea::ConnectorType::InterruptFlow && points.size() == 2) {
+            // UML 2.5.1 InterruptingEdge / ExceptionHandler lightning-bolt zigzag
+            const QPointF p0 = points[0];
+            const QPointF p1 = points[1];
+            const QPointF diff = p1 - p0;
+            const double len = std::hypot(diff.x(), diff.y());
+            if (len > 18.0) {
+                const QPointF u = diff / len;
+                const QPointF n(-u.y(), u.x());
+                const double amp = std::min(10.0, len * 0.14);
+                const QPointF mid1 = p0 + diff * 0.44 + n * amp;
+                const QPointF mid2 = p0 + diff * 0.56 - n * amp;
+                m_path.moveTo(p0);
+                m_path.lineTo(mid1);
+                m_path.lineTo(mid2);
+                m_path.lineTo(p1);
+            } else {
+                m_path.moveTo(p0);
+                m_path.lineTo(p1);
+            }
+        } else {
+            m_path.moveTo(points.front());
+            for (size_t i = 1; i < points.size(); ++i) {
+                m_path.lineTo(points[i]);
+            }
         }
     }
 
@@ -406,7 +429,8 @@ void DiagramConnectorItem::paint(QPainter* painter, const QStyleOptionGraphicsIt
         painter->drawPolygon(m_diamond);
     } else if (type == ea::ConnectorType::Dependency || type == ea::ConnectorType::Usage ||
                type == ea::ConnectorType::Abstraction || type == ea::ConnectorType::ControlFlow ||
-               type == ea::ConnectorType::ObjectFlow || type == ea::ConnectorType::Transition ||
+               type == ea::ConnectorType::ObjectFlow || type == ea::ConnectorType::InterruptFlow ||
+               type == ea::ConnectorType::Transition ||
                type == ea::ConnectorType::UseCaseLink || type == ea::ConnectorType::CommunicationMessage ||
                type == ea::ConnectorType::PackageImport || type == ea::ConnectorType::PackageMerge) {
         // Open arrow at target
@@ -461,8 +485,6 @@ void DiagramConnectorItem::paint(QPainter* painter, const QStyleOptionGraphicsIt
 
     // Midpoint Name, Stereotype & UML 2.5.1 Reading-Direction Triangle (► / ◄ / ▲ / ▼)
     if (m_conn && (!m_conn->GetName().empty() || !m_conn->GetStereotype().empty())) {
-        const QPointF mid = m_path.pointAtPercent(0.5);
-
         QString labelText;
         if (!m_conn->GetStereotype().empty()) {
             labelText += QString("«%1» ").arg(QString::fromStdString(m_conn->GetStereotype()));
@@ -470,36 +492,89 @@ void DiagramConnectorItem::paint(QPainter* painter, const QStyleOptionGraphicsIt
         if (!m_conn->GetName().empty()) {
             labelText += QString::fromStdString(m_conn->GetName());
         }
+        labelText = labelText.trimmed();
 
-        // For named Associations (UML 2.5.1 §11.5.4 / EA convention), show solid reading-direction triangle
-        QString readArrow;
-        bool arrowBefore = false;
-        if (type == ea::ConnectorType::Association && !m_conn->GetName().empty() && m_points.size() >= 2) {
-            QPointF dirVec = m_points.back() - m_points.front();
-            if (m_conn->GetDirection() == "Destination -> Source") dirVec = -dirVec;
-            if (std::abs(dirVec.x()) >= std::abs(dirVec.y())) {
-                if (dirVec.x() >= 0) { readArrow = QStringLiteral(" ▶"); arrowBefore = false; }
-                else { readArrow = QStringLiteral("◀ "); arrowBefore = true; }
-            } else {
-                if (dirVec.y() >= 0) { readArrow = QStringLiteral(" ▼"); arrowBefore = false; }
-                else { readArrow = QStringLiteral("▲ "); arrowBefore = true; }
+        const bool isFlowGuard = (type == ea::ConnectorType::ControlFlow ||
+                                  type == ea::ConnectorType::ObjectFlow ||
+                                  type == ea::ConnectorType::Transition ||
+                                  type == ea::ConnectorType::InterruptFlow);
+
+        if (isFlowGuard) {
+            QFont guardFont = labelFont;
+            guardFont.setPixelSize(10);
+            painter->setFont(guardFont);
+            const QFontMetricsF fm(guardFont);
+            const qreal maxWrapW = 82.0;
+            const QRectF rawBounds = fm.boundingRect(QRectF(0, 0, maxWrapW, 100.0),
+                                                     Qt::AlignCenter | Qt::TextWordWrap, labelText);
+            const qreal boxW = std::min(maxWrapW, rawBounds.width()) + 8.0;
+            const qreal boxH = rawBounds.height() + 4.0;
+
+            qreal t = 0.45;
+            QPointF offset(0.0, 0.0);
+            if (m_points.size() >= 2) {
+                const QPointF dir = m_points.back() - m_points.front();
+                const bool fromDiamond = m_startItem && m_startItem->getElement() &&
+                    (m_startItem->getElement()->GetType() == ea::ObjectType::Decision ||
+                     m_startItem->getElement()->GetType() == ea::ObjectType::MergeNode);
+                if (fromDiamond && std::abs(dir.x()) > 6.0) {
+                    // Push sibling branch guard labels outward away from the Decision V-angle so
+                    // opposing guards (e.g. "Sin espacios disponibles" vs "Espacios disponibles") never collide
+                    t = 0.42;
+                    const qreal signX = (dir.x() < 0.0) ? -1.0 : 1.0;
+                    offset.setX(signX * (boxW * 0.42 + 6.0));
+                    offset.setY(-4.0);
+                } else if (std::abs(dir.x()) < 10.0) {
+                    offset.setX(boxW * 0.5 + 8.0);
+                }
             }
+
+            const QPointF anchor = m_path.pointAtPercent(t) + offset;
+            const QRectF bgRect(anchor.x() - boxW / 2.0, anchor.y() - boxH / 2.0, boxW, boxH);
+
+            painter->setPen(Qt::NoPen);
+            painter->setBrush(ea::gui::withAlpha(ea::gui::m3().surfaceLowest, 210));
+            painter->drawRoundedRect(bgRect, 4, 4);
+
+            painter->setPen(ea::gui::m3().onSurfaceVariant);
+            painter->drawText(bgRect.adjusted(3.0, 1.0, -3.0, -1.0),
+                              Qt::AlignCenter | Qt::TextWordWrap, labelText);
+        } else {
+            const QPointF mid = m_path.pointAtPercent(0.5);
+
+            // For named Associations (UML 2.5.1 §11.5.4 / EA convention), show solid reading-direction triangle
+            QString readArrow;
+            bool arrowBefore = false;
+            if (type == ea::ConnectorType::Association && !m_conn->GetName().empty() && m_points.size() >= 2) {
+                QPointF dirVec = m_points.back() - m_points.front();
+                if (m_conn->GetDirection() == "Destination -> Source") dirVec = -dirVec;
+                if (std::abs(dirVec.x()) >= std::abs(dirVec.y())) {
+                    if (dirVec.x() >= 0) { readArrow = QStringLiteral(" ▶"); arrowBefore = false; }
+                    else { readArrow = QStringLiteral("◀ "); arrowBefore = true; }
+                } else {
+                    if (dirVec.y() >= 0) { readArrow = QStringLiteral(" ▼"); arrowBefore = false; }
+                    else { readArrow = QStringLiteral("▲ "); arrowBefore = true; }
+                }
+            }
+            const QString displayText = arrowBefore ? (readArrow + labelText) : (labelText + readArrow);
+
+            QFont assocFont = labelFont;
+            assocFont.setPixelSize(10);
+            painter->setFont(assocFont);
+            const QFontMetricsF fm(assocFont);
+            const QRectF textRect = fm.boundingRect(displayText);
+            const QRectF bgRect(mid.x() - textRect.width() / 2.0 - 5.0,
+                                mid.y() - textRect.height() / 2.0 - 2.0,
+                                textRect.width() + 10.0,
+                                textRect.height() + 4.0);
+
+            painter->setPen(QPen(ea::gui::m3().surfaceHighest, 1.0));
+            painter->setBrush(ea::gui::withAlpha(ea::gui::m3().surfaceLow, 228));
+            painter->drawRoundedRect(bgRect, 4, 4);
+
+            painter->setPen(ea::gui::m3().onSurface);
+            painter->drawText(bgRect, Qt::AlignCenter, displayText);
         }
-        const QString displayText = arrowBefore ? (readArrow + labelText) : (labelText + readArrow);
-
-        QFontMetrics fm(labelFont);
-        QRect textRect = fm.boundingRect(displayText);
-        QRectF bgRect(mid.x() - textRect.width() / 2.0 - 6,
-                      mid.y() - textRect.height() / 2.0 - 3,
-                      textRect.width() + 12,
-                      textRect.height() + 6);
-
-        painter->setPen(QPen(ea::gui::m3().surfaceHighest, 1.0));
-        painter->setBrush(ea::gui::withAlpha(ea::gui::m3().surfaceLow, 232));
-        painter->drawRoundedRect(bgRect, 4, 4);
-
-        painter->setPen(ea::gui::m3().onSurface);
-        painter->drawText(bgRect, Qt::AlignCenter, displayText);
     }
 
     auto drawEndLabel = [&](const QPointF& endPt, const QPointF& inwardPt, const QString& text) {

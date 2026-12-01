@@ -6,6 +6,7 @@
 #include <QLinearGradient>
 #include <QPainterPath>
 #include <QRegularExpression>
+#include <cmath>
 
 namespace uml_symbols {
 
@@ -101,6 +102,53 @@ void drawCentered(QPainter* p, const QRectF& r, const QString& text, const QFont
 
 QString guillemets(const QString& stereotype) { return QStringLiteral("«%1»").arg(stereotype); }
 QString decodeEaEntities(QString text);
+QString formatEaHtml(QString text);
+QString insertCamelBreakOpportunities(const QString& text);
+
+// Draws wrapped text inside `rect`, smoothly shrinking pixelSize from `font`'s size down to
+// `minPx` so multi-line UML names fit without vertical clipping or ugly ellipsis truncation.
+void drawAutoFitText(QPainter* p, const QRectF& rect, const QString& rawText, QFont font,
+                     const QColor& color, int flags, int minPx = 7) {
+    const QString text = rawText.trimmed();
+    if (text.isEmpty() || rect.width() <= 2.0 || rect.height() <= 2.0) return;
+
+    int px = font.pixelSize();
+    if (px <= 0) {
+        px = font.pointSizeF() > 0 ? static_cast<int>(std::lround(font.pointSizeF() * 1.33)) : 11;
+    }
+    px = std::max(px, minPx);
+
+    const QStringList words = text.split(QRegularExpression(QStringLiteral("[\\s\\x{200B}]+")), Qt::SkipEmptyParts);
+    const QRectF measureBox(0.0, 0.0, rect.width(), 100000.0);
+
+    auto fitsAt = [&](const QFont& f, bool checkWords) {
+        const QFontMetricsF fm(f);
+        if (checkWords && !(flags & Qt::TextWrapAnywhere)) {
+            for (const QString& w : words) {
+                if (fm.horizontalAdvance(w) > rect.width() + 1.0) return false;
+            }
+        }
+        const QRectF br = fm.boundingRect(measureBox, flags, text);
+        return br.width() <= rect.width() + 1.0 && br.height() <= rect.height() + 1.0;
+    };
+
+    font.setPixelSize(px);
+    while (px > minPx && !fitsAt(font, true)) {
+        --px;
+        font.setPixelSize(px);
+    }
+
+    int drawFlags = flags;
+    if (!fitsAt(font, true)) {
+        // Still a single ultra-long unbroken token (e.g. GUIConsultarEspaciosDisponibles) wider than box:
+        // allow breaking inside the long word rather than clipping it off-screen.
+        drawFlags |= Qt::TextWrapAnywhere;
+    }
+
+    p->setFont(font);
+    p->setPen(color);
+    p->drawText(rect, drawFlags, text);
+}
 
 // ---------------------------------------------------------------------------
 // Classifiers (class, interface, enumeration, package, ...)
@@ -162,7 +210,7 @@ void paintHeader(QPainter* p, const QRectF& rect, const QPainterPath& card, cons
     p->drawText(nameRect, Qt::AlignCenter | Qt::TextWordWrap, cleanName);
 }
 
-// One compartment; adapts row height smoothly so compact EA boxes (~70 px) show all attributes
+// One compartment; adapts row height and font size smoothly so compact EA boxes (~70 px) show all attributes
 qreal paintFeatures(QPainter* p, const QRectF& rect, qreal y, const std::vector<FeatureLine>& features,
                     const QColor& signatureColor, bool compact) {
     QFont font = M3Typography::bodySmallMono();
@@ -171,20 +219,47 @@ qreal paintFeatures(QPainter* p, const QRectF& rect, qreal y, const std::vector<
     qreal padX = PadX;
     qreal gutter = Gutter;
     if (compact) {
-        font.setPointSizeF(7.8);
+        font.setPixelSize(10);
         lineH = 14.0;
         padY = 3.0;
         padX = 6.0;
-        gutter = 11.0;
+        gutter = 10.0;
     }
-    const QFontMetricsF fm(font);
-    p->setFont(font);
+
+    const qreal availH = std::max(12.0, rect.bottom() - BorderWidth - y - 2.0 * padY);
+    if (compact && !features.empty()) {
+        const qreal neededH = static_cast<qreal>(features.size()) * lineH;
+        if (neededH > availH) {
+            lineH = std::max(11.0, availH / static_cast<qreal>(features.size()));
+            if (lineH < 13.0) font.setPixelSize(9);
+        }
+    }
+
     const qreal textLeft = rect.left() + padX + gutter;
     const qreal textWidth = std::max(16.0, rect.width() - 2 * padX - gutter);
 
+    // Shrink pixel size smoothly down to 8 px if attribute signatures/types would otherwise be elided
+    int px = font.pixelSize() > 0 ? font.pixelSize() : 11;
+    auto widestFeature = [&](const QFont& f) {
+        const QFontMetricsF fm(f);
+        qreal maxW = 0.0;
+        for (const auto& feat : features) {
+            const QString full = feat.type.isEmpty() ? feat.signature : (feat.signature + QStringLiteral(" : ") + feat.type);
+            maxW = std::max(maxW, fm.horizontalAdvance(full));
+        }
+        return maxW;
+    };
+    while (px > 8 && widestFeature(font) > textWidth) {
+        --px;
+        font.setPixelSize(px);
+    }
+
+    const QFontMetricsF fm(font);
+    p->setFont(font);
+
     y += padY;
     for (const auto& f : features) {
-        if (y + lineH > rect.bottom() - BorderWidth + 1.0) return rect.bottom();
+        if (y + lineH > rect.bottom() - BorderWidth + 1.5) return rect.bottom();
         p->setPen(visibilityColor(f.visibility));
         p->drawText(QRectF(rect.left() + padX, y, gutter, lineH), Qt::AlignLeft | Qt::AlignVCenter,
                     QString::fromStdString(ea::editor::visibility_symbol(f.visibility)));
@@ -266,6 +341,93 @@ QString decodeEaEntities(QString text) {
     return out;
 }
 
+QString formatEaHtml(QString text) {
+    if (!text.contains('<')) return decodeEaEntities(std::move(text));
+
+    text.replace(QStringLiteral("\r\n"), QStringLiteral("\n"));
+    text.replace(QStringLiteral("\r"), QStringLiteral("\n"));
+
+    // Numbered lists <ol><li>...</li></ol> and bullet lists <ul><li>...</li></ul>
+    static const QRegularExpression olBlockRe(QStringLiteral("<ol\\b[^>]*>(.*?)</ol>"),
+                                              QRegularExpression::CaseInsensitiveOption | QRegularExpression::DotMatchesEverythingOption);
+    static const QRegularExpression liItemRe(QStringLiteral("<li\\b[^>]*>(.*?)</li>"),
+                                             QRegularExpression::CaseInsensitiveOption | QRegularExpression::DotMatchesEverythingOption);
+
+    auto replaceOrdered = [&](const QString& input) {
+        QString out;
+        int last = 0;
+        auto it = olBlockRe.globalMatch(input);
+        while (it.hasNext()) {
+            const auto m = it.next();
+            out += input.mid(last, m.capturedStart() - last);
+            const QString body = m.captured(1);
+            int idx = 1;
+            auto liIt = liItemRe.globalMatch(body);
+            while (liIt.hasNext()) {
+                const auto lm = liIt.next();
+                out += QStringLiteral("%1. %2\n").arg(idx++).arg(lm.captured(1).trimmed());
+            }
+            last = m.capturedEnd();
+        }
+        out += input.mid(last);
+        return out;
+    };
+    text = replaceOrdered(text);
+
+    // Remaining list items (from <ul> or unclosed lists)
+    static const QRegularExpression liOpenRe(QStringLiteral("<li\\b[^>]*>"), QRegularExpression::CaseInsensitiveOption);
+    static const QRegularExpression liCloseRe(QStringLiteral("</li>"), QRegularExpression::CaseInsensitiveOption);
+    text.replace(liOpenRe, QStringLiteral("• "));
+    text.replace(liCloseRe, QStringLiteral("\n"));
+
+    // Line breaks and paragraphs
+    static const QRegularExpression brRe(QStringLiteral("<br\\s*/?>"), QRegularExpression::CaseInsensitiveOption);
+    static const QRegularExpression pCloseRe(QStringLiteral("</(p|div|ul|ol)>"), QRegularExpression::CaseInsensitiveOption);
+    text.replace(brRe, QStringLiteral("\n"));
+    text.replace(pCloseRe, QStringLiteral("\n"));
+
+    // Strip any remaining formatting tags (<b>, <i>, <font>, <u>, <p>, etc.)
+    static const QRegularExpression anyTagRe(QStringLiteral("<[^>]+>"));
+    text.remove(anyTagRe);
+
+    text = decodeEaEntities(std::move(text));
+
+    // Also strip any residual HTML tags that were entity-escaped (e.g. &lt;/th&gt;)
+    static const QRegularExpression residualHtmlRe(
+        QStringLiteral("</?(?:th|td|tr|table|tbody|thead|ol|ul|li|p|div|span|font|b|i|u|br)\\b[^>]*>"),
+        QRegularExpression::CaseInsensitiveOption);
+    text.remove(residualHtmlRe);
+
+    // Clean indentation/whitespace per line and collapse excessive blank lines
+    const QStringList rawLines = text.split('\n');
+    QStringList cleanLines;
+    for (const QString& line : rawLines) {
+        const QString trimmed = line.trimmed();
+        if (!trimmed.isEmpty()) cleanLines.push_back(trimmed);
+    }
+    return cleanLines.join(QStringLiteral("\n"));
+}
+
+QString insertCamelBreakOpportunities(const QString& text) {
+    QString out;
+    out.reserve(text.size() + 16);
+    int tokenLen = 0;
+    for (int i = 0; i < text.size(); ++i) {
+        const QChar ch = text[i];
+        if (ch.isSpace()) {
+            tokenLen = 0;
+            out.append(ch);
+            continue;
+        }
+        if (tokenLen >= 4 && i > 0 && ch.isUpper() && text[i - 1].isLower()) {
+            out.append(QChar(0x200B)); // zero-width break opportunity for long CamelCase identifiers
+        }
+        out.append(ch);
+        ++tokenLen;
+    }
+    return out;
+}
+
 void paintNote(QPainter* p, const QRectF& rect, const SymbolContent& c) {
     const auto& s = ea::gui::m3();
     QPainterPath sheet;
@@ -285,11 +447,12 @@ void paintNote(QPainter* p, const QRectF& rect, const SymbolContent& c) {
     p->fillPath(fold, s.surfaceHigh);
     p->drawPath(fold);
 
-    p->setFont(M3Typography::bodyMedium());
-    p->setPen(s.onSurfaceVariant);
-    const QString body = decodeEaEntities(c.notes.isEmpty() ? c.name : c.notes);
-    p->drawText(rect.adjusted(PadX, PadY, -PadX - NoteFold / 2, -PadY), Qt::AlignLeft | Qt::AlignTop | Qt::TextWordWrap,
-                body);
+    const QString body = insertCamelBreakOpportunities(formatEaHtml(c.notes.isEmpty() ? c.name : c.notes));
+    const QRectF textRect = rect.adjusted(8.0, 6.0, -8.0 - NoteFold * 0.4, -6.0);
+    QFont noteFont = M3Typography::bodyMedium();
+    if (rect.width() < 150.0) noteFont.setPixelSize(10);
+    drawAutoFitText(p, textRect, body, noteFont, s.onSurfaceVariant,
+                    Qt::AlignLeft | Qt::AlignTop | Qt::TextWordWrap, 8);
 }
 
 void paintBoundary(QPainter* p, const QRectF& rect, const SymbolContent& c) {
@@ -319,15 +482,18 @@ void paintText(QPainter* p, const QRectF& rect, const SymbolContent& c) {
 void paintUseCase(QPainter* p, const QRectF& rect, const SymbolContent& c) {
     const Tones t = tonesFor(c.type);
     paintCard(p, outlinePath(rect, c.type), t.body, t.accent);
-    QRectF text = rect.adjusted(PadX + 4, PadY, -PadX - 4, -PadY);
+    const qreal mx = std::max(8.0, rect.width() * 0.11);
+    const qreal my = std::max(5.0, rect.height() * 0.10);
+    QRectF text = rect.adjusted(mx, my, -mx, -my);
     if (!c.stereotype.isEmpty()) {
-        drawCentered(p, QRectF(text.left(), rect.top() + PadY + 4, text.width(), StereotypeLineH),
+        drawCentered(p, QRectF(text.left(), text.top(), text.width(), StereotypeLineH),
                      guillemets(c.stereotype), M3Typography::labelMedium(), ea::gui::m3().tertiary);
         text.setTop(text.top() + StereotypeLineH);
     }
-    p->setFont(M3Typography::titleSmall());
-    p->setPen(ea::gui::m3().onSurface);
-    p->drawText(text, Qt::AlignCenter | Qt::TextWordWrap, c.name);
+    QFont ucFont = M3Typography::titleSmall();
+    ucFont.setPixelSize(11);
+    drawAutoFitText(p, text, decodeEaEntities(c.name), ucFont, ea::gui::m3().onSurface,
+                    Qt::AlignCenter | Qt::TextWordWrap, 7);
 }
 
 void paintActor(QPainter* p, const QRectF& rect, const SymbolContent& c) {
@@ -460,7 +626,7 @@ void paintForkJoinBar(QPainter* p, const QRectF& rect, const SymbolContent& c) {
 
 void paintActionOrActivity(QPainter* p, const QRectF& rect, const SymbolContent& c) {
     const auto& s = ea::gui::m3();
-    const bool isContainerActivity = (c.type == ObjectType::Activity && rect.width() >= 110.0 && rect.height() >= 65.0);
+    const bool isContainerActivity = (c.type == ObjectType::Activity && c.isContainer);
     const qreal radius = std::min(16.0, std::min(rect.width(), rect.height()) * 0.35);
     QPainterPath pill;
     pill.addRoundedRect(rect, radius, radius);
@@ -471,26 +637,47 @@ void paintActionOrActivity(QPainter* p, const QRectF& rect, const SymbolContent&
         p->setBrush(Qt::NoBrush);
         p->drawPath(pill);
 
-        const QRectF titleRect(rect.left() + 8.0, rect.top() + 4.0, rect.width() - 16.0, 22.0);
-        p->setFont(M3Typography::titleSmall());
-        p->setPen(s.onSurface);
-        p->drawText(titleRect, Qt::AlignHCenter | Qt::AlignVCenter,
-                    QFontMetricsF(M3Typography::titleSmall()).elidedText(decodeEaEntities(c.name), Qt::ElideRight, titleRect.width()));
+        const QRectF titleRect(rect.left() + 6.0, rect.top() + 3.0, rect.width() - 12.0, std::min(28.0, rect.height() * 0.30));
+        QFont titleFont = M3Typography::labelMedium();
+        titleFont.setBold(true);
+        drawAutoFitText(p, titleRect, decodeEaEntities(c.name), titleFont, s.onSurface,
+                        Qt::AlignHCenter | Qt::AlignTop | Qt::TextWordWrap, 8);
         return;
     }
 
-    paintCard(p, pill, s.surfaceContainer, s.primary);
-    QRectF textRect = rect.adjusted(4.0, 2.0, -4.0, -2.0);
+    const QColor border = (c.type == ObjectType::ExceptionHandler) ? s.warning : s.primary;
+    paintCard(p, pill, s.surfaceContainer, border);
+    QRectF textRect = rect.adjusted(6.0, 4.0, -6.0, -4.0);
     if (!c.stereotype.isEmpty()) {
         drawCentered(p, QRectF(textRect.left(), textRect.top(), textRect.width(), 12.0),
                      guillemets(c.stereotype), M3Typography::labelMedium(), s.tertiary);
         textRect.setTop(textRect.top() + 12.0);
     }
-    QFont font = (rect.height() < 48.0 || rect.width() < 92.0) ? M3Typography::labelMedium() : M3Typography::titleSmall();
-    if (rect.width() < 85.0) font.setPointSizeF(8.0);
-    p->setFont(font);
-    p->setPen(s.onSurface);
-    p->drawText(textRect, Qt::AlignCenter | Qt::TextWordWrap, decodeEaEntities(c.name));
+    QFont font = M3Typography::labelMedium();
+    font.setPixelSize(11);
+    const QString text = insertCamelBreakOpportunities(decodeEaEntities(c.name));
+    drawAutoFitText(p, textRect, text, font, s.onSurface, Qt::AlignCenter | Qt::TextWordWrap, 7);
+}
+
+void paintObjectNode(QPainter* p, const QRectF& rect, const SymbolContent& c) {
+    const auto& s = ea::gui::m3();
+    const bool isPin = (rect.width() <= 28.0 && rect.height() <= 28.0);
+    QPainterPath box;
+    box.addRoundedRect(rect, isPin ? 2.0 : 5.0, isPin ? 2.0 : 5.0);
+    p->fillPath(box, isPin ? s.surfaceHigh : s.surfaceContainer);
+    p->setPen(QPen(isPin ? s.warning : s.primary, isPin ? 1.4 : 1.2));
+    p->setBrush(Qt::NoBrush);
+    p->drawPath(box);
+
+    const QString text = decodeEaEntities(c.name).trimmed();
+    if (text.isEmpty()) return;
+    if (isPin) {
+        paintLabelBelow(p, rect, text, 72.0);
+    } else {
+        QFont font = M3Typography::labelMedium();
+        drawAutoFitText(p, rect.adjusted(4.0, 3.0, -4.0, -3.0), text, font, s.onSurface,
+                        Qt::AlignCenter | Qt::TextWordWrap, 7);
+    }
 }
 
 void paintActivityPartition(QPainter* p, const QRectF& rect, const SymbolContent& c) {
@@ -553,7 +740,7 @@ void paintPackage(QPainter* p, const QRectF& rect, const SymbolContent& c) {
     const auto& s = ea::gui::m3();
     const qreal tabH = std::min(22.0, rect.height() * 0.28);
     const qreal tabW = std::clamp(rect.width() * 0.42, 46.0, 120.0);
-    const bool largeContainer = (rect.width() >= 180.0 && rect.height() >= 130.0);
+    const bool largeContainer = c.isContainer || (rect.width() >= 260.0 && rect.height() >= 180.0);
 
     QPainterPath tab;
     tab.addRoundedRect(QRectF(rect.left(), rect.top(), tabW, tabH + 4.0), 6.0, 6.0);
@@ -613,15 +800,17 @@ bool paintRobustnessIcon(QPainter* p, const QRectF& rect, const SymbolContent& c
         p->drawLine(QPointF(cx - r * 1.15, cy + r + 2.0), QPointF(cx + r * 1.15, cy + r + 2.0));
     }
 
-    // Label below the robustness glyph (compact width so adjacent robustness icons don't overlap)
-    const qreal labelW = std::max(rect.width() + 44.0, 96.0);
+    // Label below the robustness glyph with camelCase break opportunities so long controller names never clip
+    const QString rawName = decodeEaEntities(c.name).trimmed();
+    const bool multiWord = rawName.contains(' ');
+    const qreal labelW = multiWord ? std::max(rect.width() + 68.0, 122.0) : std::max(rect.width() + 115.0, 168.0);
     const qreal labelTop = cy + r + 5.0;
-    const QRectF labelRect(rect.center().x() - labelW / 2.0, labelTop, labelW, 56.0);
+    const QRectF labelRect(rect.center().x() - labelW / 2.0, labelTop, labelW, 88.0);
     QFont robFont = M3Typography::labelMedium();
-    robFont.setPointSizeF(8.0);
-    p->setFont(robFont);
-    p->setPen(s.onSurface);
-    p->drawText(labelRect, Qt::AlignHCenter | Qt::AlignTop | Qt::TextWordWrap, decodeEaEntities(c.name));
+    robFont.setPixelSize(10);
+    const QString labelText = insertCamelBreakOpportunities(rawName);
+    drawAutoFitText(p, labelRect, labelText, robFont, s.onSurface,
+                    Qt::AlignHCenter | Qt::AlignTop | Qt::TextWordWrap, 8);
     return true;
 }
 
@@ -650,7 +839,9 @@ void paintSymbol(QPainter* painter, const QRectF& rect, const SymbolContent& con
         case ObjectType::ForkNode:
         case ObjectType::JoinNode: paintForkJoinBar(painter, rect, content); break;
         case ObjectType::Action:
-        case ObjectType::Activity: paintActionOrActivity(painter, rect, content); break;
+        case ObjectType::Activity:
+        case ObjectType::ExceptionHandler: paintActionOrActivity(painter, rect, content); break;
+        case ObjectType::ObjectNode: paintObjectNode(painter, rect, content); break;
         case ObjectType::ActivityPartition: paintActivityPartition(painter, rect, content); break;
         case ObjectType::Event: paintEvent(painter, rect, content); break;
         default: paintClassifier(painter, rect, content); break;

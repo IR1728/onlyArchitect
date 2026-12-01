@@ -35,26 +35,42 @@ DiagramElementItem::DiagramElementItem(std::shared_ptr<ea::DiagramObject> dobj,
     setPos(initX, initY);
     m_rect = QRectF(0, 0, initW, initH);
 
-    // Respect EA's z-order convention (t_diagramobjects.Sequence: lower = frontmost, higher = further back)
-    // and ensure containers (ActivityPartition, Boundary, large Package/Activity) always sit behind child nodes.
+    updateZOrder();
+
+    setFlags(QGraphicsItem::ItemIsMovable |
+             QGraphicsItem::ItemIsSelectable |
+             QGraphicsItem::ItemSendsGeometryChanges);
+    setAcceptHoverEvents(true);
+}
+
+void DiagramElementItem::updateZOrder() {
+    if (m_style == SymbolStyle::Frame) {
+        const double seq = m_dobj ? static_cast<double>(m_dobj->GetSequence()) : 0.0;
+        setZValue(-20.0 - seq * 0.01);
+        return;
+    }
     const double seq = m_dobj ? static_cast<double>(m_dobj->GetSequence()) : 0.0;
     const auto elemType = m_elem ? m_elem->GetType() : ea::ObjectType::Unknown;
     if (elemType == ea::ObjectType::ActivityPartition) {
         setZValue(-200.0 - seq * 0.01);
     } else if (elemType == ea::ObjectType::Boundary) {
         setZValue(-150.0 - seq * 0.01);
-    } else if (elemType == ea::ObjectType::Package && initW >= 180 && initH >= 130) {
+    } else if (elemType == ea::ObjectType::Package && (m_isContainer || (m_rect.width() >= 260 && m_rect.height() >= 180))) {
         setZValue(-80.0 - seq * 0.01);
-    } else if (elemType == ea::ObjectType::Activity && initW >= 110 && initH >= 65) {
+    } else if (elemType == ea::ObjectType::Activity && m_isContainer) {
         setZValue(-40.0 - seq * 0.01);
+    } else if (elemType == ea::ObjectType::ObjectNode && m_rect.width() <= 28.0 && m_rect.height() <= 28.0) {
+        setZValue(20.0 - seq * 0.01);
     } else {
         setZValue(-seq * 0.01);
     }
+}
 
-    setFlags(QGraphicsItem::ItemIsMovable |
-             QGraphicsItem::ItemIsSelectable |
-             QGraphicsItem::ItemSendsGeometryChanges);
-    setAcceptHoverEvents(true);
+void DiagramElementItem::setIsContainer(bool isContainer) {
+    if (m_isContainer == isContainer) return;
+    m_isContainer = isContainer;
+    updateZOrder();
+    update();
 }
 
 int DiagramElementItem::getElementId() const {
@@ -81,7 +97,7 @@ QRectF DiagramElementItem::boundingRect() const {
         if (t == ea::ObjectType::Object || t == ea::ObjectType::Class) {
             const QString st = QString::fromStdString(m_elem->GetStereotype()).trimmed().toLower();
             if (st == "boundary" || st == "control" || st == "entity") {
-                return m_rect.adjusted(-52.0, -8, 52.0, 62);
+                return m_rect.adjusted(-110.0, -8.0, 110.0, 100.0);
             }
         }
     }
@@ -398,6 +414,7 @@ uml_symbols::SymbolContent DiagramElementItem::symbolContent() const {
     }
     c.type = m_elem->GetType();
     c.ntype = m_elem->GetNType();
+    c.isContainer = m_isContainer;
     c.name = QString::fromStdString(m_elem->GetName());
     c.stereotype = QString::fromStdString(m_elem->GetStereotype());
     if (c.type == ea::ObjectType::Interface && c.stereotype.isEmpty()) c.stereotype = QStringLiteral("interface");

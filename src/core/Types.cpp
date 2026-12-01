@@ -30,6 +30,7 @@ std::string to_string(ObjectType type) {
         case ObjectType::JoinNode: return "JoinNode";
         case ObjectType::ObjectNode: return "ObjectNode";
         case ObjectType::ActivityPartition: return "ActivityPartition";
+        case ObjectType::ExceptionHandler: return "ExceptionHandler";
         case ObjectType::Event: return "Event";
         case ObjectType::Requirement: return "Requirement";
         case ObjectType::Issue: return "Issue";
@@ -81,6 +82,7 @@ ObjectType object_type_from_string(std::string_view str) {
         {"ObjectNode", ObjectType::ObjectNode},
         {"ActivityPartition", ObjectType::ActivityPartition},
         {"Swimlane", ObjectType::ActivityPartition},
+        {"ExceptionHandler", ObjectType::ExceptionHandler},
         {"Event", ObjectType::Event},
         {"Requirement", ObjectType::Requirement},
         {"Issue", ObjectType::Issue},
@@ -141,6 +143,7 @@ std::string to_string(ConnectorType type) {
         case ConnectorType::NoteLink: return "NoteLink";
         case ConnectorType::ControlFlow: return "ControlFlow";
         case ConnectorType::ObjectFlow: return "ObjectFlow";
+        case ConnectorType::InterruptFlow: return "InterruptFlow";
         case ConnectorType::Transition: return "StateFlow"; // EA's name in t_connector
         case ConnectorType::Message: return "Sequence";
         case ConnectorType::Nesting: return "Nesting";
@@ -169,6 +172,7 @@ ConnectorType connector_type_from_string(std::string_view str) {
         {"NoteLink", ConnectorType::NoteLink},
         {"ControlFlow", ConnectorType::ControlFlow},
         {"ObjectFlow", ConnectorType::ObjectFlow},
+        {"InterruptFlow", ConnectorType::InterruptFlow},
         {"StateFlow", ConnectorType::Transition},
         {"Transition", ConnectorType::Transition},
         {"Sequence", ConnectorType::Message},

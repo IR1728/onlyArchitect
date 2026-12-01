@@ -281,17 +281,79 @@ void cairo_hex_alpha(cairo_t* cr, const char* hex, double alpha) {
     cairo_set_source_rgba(cr, ((v >> 16) & 0xFF) / 255.0, ((v >> 8) & 0xFF) / 255.0, (v & 0xFF) / 255.0, alpha);
 }
 
-int z_layer_order(const DiagramObject& dobj, Repository& repo) {
+bool diagram_object_contains_child(const DiagramObject& parentObj,
+                                   const std::vector<std::shared_ptr<DiagramObject>>& allObjs,
+                                   Repository& repo) {
+    const int parentId = parentObj.GetElementID();
+    const double areaA = static_cast<double>(parentObj.GetWidth()) * static_cast<double>(parentObj.GetHeight());
+    for (const auto& other : allObjs) {
+        if (!other || other->GetElementID() == parentId) continue;
+        auto otherElem = repo.GetElementByID(other->GetElementID());
+        if (!otherElem) continue;
+        const ObjectType ot = otherElem->GetType();
+        if (ot == ObjectType::ActivityPartition || ot == ObjectType::Boundary) continue;
+        if (otherElem->GetParentID() == parentId) return true;
+        const double areaB = static_cast<double>(other->GetWidth()) * static_cast<double>(other->GetHeight());
+        const double cx = (other->GetLeft() + other->GetRight()) * 0.5;
+        const double cy = (other->GetTop() + other->GetBottom()) * 0.5; // EA Y-up: Top > Bottom
+        if (areaB < areaA * 0.92 &&
+            cx > parentObj.GetLeft() + 4.0 && cx < parentObj.GetRight() - 4.0 &&
+            cy < parentObj.GetTop() - 4.0 && cy > parentObj.GetBottom() + 4.0) {
+            return true;
+        }
+    }
+    return false;
+}
+
+int z_layer_order(const DiagramObject& dobj, const std::vector<std::shared_ptr<DiagramObject>>& allObjs, Repository& repo) {
     auto elem = repo.GetElementByID(dobj.GetElementID());
     const ObjectType t = elem ? elem->GetType() : ObjectType::Unknown;
     const int seq = dobj.GetSequence();
     // Smaller return value is drawn FIRST (further in the back).
     if (t == ObjectType::ActivityPartition) return -20000 - seq;
     if (t == ObjectType::Boundary) return -15000 - seq;
-    if (t == ObjectType::Package && dobj.GetWidth() >= 180 && dobj.GetHeight() >= 130) return -8000 - seq;
-    if (t == ObjectType::Activity && dobj.GetWidth() >= 110 && dobj.GetHeight() >= 65) return -4000 - seq;
+    if (t == ObjectType::Package && (diagram_object_contains_child(dobj, allObjs, repo) ||
+                                     (dobj.GetWidth() >= 260 && dobj.GetHeight() >= 180))) return -8000 - seq;
+    if (t == ObjectType::Activity && diagram_object_contains_child(dobj, allObjs, repo)) return -4000 - seq;
     if (t == ObjectType::InteractionFragment || t == ObjectType::InteractionOccurrence) return -2000 - seq;
+    if (t == ObjectType::ObjectNode && dobj.GetWidth() <= 28 && dobj.GetHeight() <= 28) return 2000 - seq;
     return -seq;
+}
+
+void cairo_draw_wrapped_centered(cairo_t* cr, const ScreenRect& r, const std::string& text,
+                                 double max_font_px, const char* hex_color) {
+    if (text.empty() || r.width <= 4.0 || r.height <= 4.0) return;
+    double font_px = max_font_px;
+    std::vector<std::string> lines;
+    const double pad_x = 6.0, pad_y = 4.0;
+    const double avail_w = std::max(8.0, r.width - 2.0 * pad_x);
+    const double avail_h = std::max(8.0, r.height - 2.0 * pad_y);
+
+    while (font_px >= 7.0) {
+        const auto max_chars = static_cast<size_t>(std::max(1.0, avail_w / (font_px * SansAdvanceEm)));
+        const double line_h = font_px * 1.25;
+        const auto max_lines = static_cast<size_t>(std::max(1.0, avail_h / line_h));
+        lines = wrap_text(text, max_chars, max_lines + 1);
+        if (lines.size() <= max_lines) break;
+        font_px -= 1.0;
+    }
+    const double line_h = font_px * 1.25;
+    const auto max_lines = static_cast<size_t>(std::max(1.0, avail_h / line_h));
+    if (lines.size() > max_lines) lines.resize(max_lines);
+
+    cairo_select_font_face(cr, "Sans", CAIRO_FONT_SLANT_NORMAL, CAIRO_FONT_WEIGHT_NORMAL);
+    cairo_set_font_size(cr, font_px);
+    cairo_hex(cr, hex_color);
+
+    const double total_h = static_cast<double>(lines.size()) * line_h;
+    double y = r.y + (r.height - total_h) / 2.0 + font_px * 0.85;
+    for (const auto& line : lines) {
+        cairo_text_extents_t ext;
+        cairo_text_extents(cr, line.c_str(), &ext);
+        cairo_move_to(cr, r.x + (r.width - ext.width) / 2.0, y);
+        cairo_show_text(cr, line.c_str());
+        y += line_h;
+    }
 }
 
 ScreenPoint clip_to_rect_border(const ScreenRect& rect, const ScreenPoint& target) {
@@ -426,7 +488,8 @@ void cairo_draw_connector(cairo_t* cr, const Diagram& diagram, const DiagramLink
         cairo_fill(cr);
     } else if (type == ConnectorType::Dependency || type == ConnectorType::Usage ||
                type == ConnectorType::Abstraction || type == ConnectorType::ControlFlow ||
-               type == ConnectorType::ObjectFlow || type == ConnectorType::Transition ||
+               type == ConnectorType::ObjectFlow || type == ConnectorType::InterruptFlow ||
+               type == ConnectorType::Transition ||
                type == ConnectorType::UseCaseLink || type == ConnectorType::CommunicationMessage ||
                conn->GetDirection() == "Source -> Destination" || conn->GetDirection() == "Bi-Directional") {
         cairo_move_to(cr, x1, y1);
@@ -505,6 +568,7 @@ void tikz_connector_style(const Connector& conn, tikz::Style& style) {
         style.arrowEnd = Stealth;
         style.dash = "on 5pt off 5pt";
     } else if (type == ConnectorType::ControlFlow || type == ConnectorType::ObjectFlow ||
+               type == ConnectorType::InterruptFlow ||
                type == ConnectorType::Transition || type == ConnectorType::CommunicationMessage ||
                type == ConnectorType::Message) {
         style.arrowEnd = Stealth;
@@ -706,7 +770,7 @@ std::string DiagramRenderer::RenderToSVG(const Diagram& diagram, Repository& rep
     // Sort elements by EA Z-order (containers & higher Sequence first, frontmost last)
     std::stable_sort(objects.begin(), objects.end(), [&](const auto& a, const auto& b) {
         if (!a || !b) return static_cast<bool>(a);
-        return z_layer_order(*a, repo) < z_layer_order(*b, repo);
+        return z_layer_order(*a, objects, repo) < z_layer_order(*b, objects, repo);
     });
 
     // Render Elements first (containers behind nodes)
@@ -814,14 +878,32 @@ void DiagramRenderer::RenderSVGObject(std::ostringstream& svg, const DiagramObje
         return;
     }
 
-    if (type == ObjectType::Action) {
+    if (type == ObjectType::Action || type == ObjectType::Activity || type == ObjectType::ExceptionHandler) {
         const double rad = std::min(16.0, std::min(r.width, r.height) * 0.35);
+        const char* stroke = (type == ObjectType::ExceptionHandler) ? nord::Warning : nord::Primary;
         svg << "<rect x=\"" << r.x << "\" y=\"" << r.y << "\" width=\"" << r.width << "\" height=\"" << r.height
             << "\" rx=\"" << rad << "\" ry=\"" << rad << "\" fill=\"" << nord::SurfaceContainer
-            << "\" stroke=\"" << nord::Primary << "\" stroke-width=\"1.3\" />\n"
-            << "<text x=\"" << (r.x + r.width / 2.0) << "\" y=\"" << (r.y + r.height / 2.0 + 4.0)
-            << "\" font-family=\"" << SansFamily << "\" font-size=\"12\" text-anchor=\"middle\" fill=\""
-            << nord::OnSurface << "\">" << utils::escape_xml(name) << "</text>\n";
+            << "\" stroke=\"" << stroke << "\" stroke-width=\"1.3\" />\n";
+        const auto max_chars = static_cast<size_t>(std::max(1.0, (r.width - 12.0) / (10.0 * SansAdvanceEm)));
+        const auto max_lines = static_cast<size_t>(std::max(1.0, (r.height - 8.0) / 13.0));
+        const auto lines = wrap_text(name, max_chars, max_lines);
+        const double total_h = static_cast<double>(lines.size()) * 13.0;
+        double y = r.y + (r.height - total_h) / 2.0 + 10.0;
+        for (const auto& line : lines) {
+            svg << "<text x=\"" << (r.x + r.width / 2.0) << "\" y=\"" << y
+                << "\" font-family=\"" << SansFamily << "\" font-size=\"10\" text-anchor=\"middle\" fill=\""
+                << nord::OnSurface << "\">" << utils::escape_xml(line) << "</text>\n";
+            y += 13.0;
+        }
+        return;
+    }
+
+    if (type == ObjectType::ObjectNode) {
+        const bool is_pin = (r.width <= 28.0 && r.height <= 28.0);
+        svg << "<rect x=\"" << r.x << "\" y=\"" << r.y << "\" width=\"" << r.width << "\" height=\"" << r.height
+            << "\" rx=\"" << (is_pin ? 2.0 : 5.0) << "\" ry=\"" << (is_pin ? 2.0 : 5.0) << "\" fill=\""
+            << (is_pin ? nord::SurfaceHigh : nord::SurfaceContainer) << "\" stroke=\""
+            << (is_pin ? nord::Warning : nord::Primary) << "\" stroke-width=\"1.3\" />\n";
         return;
     }
 
@@ -914,6 +996,7 @@ void DiagramRenderer::RenderSVGConnector(std::ostringstream& svg, const DiagramL
         marker_end = "marker-end=\"url(#arrow)\"";
         stroke_dash = "stroke-dasharray=\"5,5\"";
     } else if (type == ConnectorType::ControlFlow || type == ConnectorType::ObjectFlow ||
+               type == ConnectorType::InterruptFlow ||
                type == ConnectorType::Transition || type == ConnectorType::CommunicationMessage ||
                type == ConnectorType::Message) {
         marker_end = "marker-end=\"url(#arrow)\"";
@@ -961,7 +1044,7 @@ std::string DiagramRenderer::RenderToTikZ(const Diagram& diagram, Repository& re
 
     std::stable_sort(objects.begin(), objects.end(), [&](const auto& a, const auto& b) {
         if (!a || !b) return static_cast<bool>(a);
-        return z_layer_order(*a, repo) < z_layer_order(*b, repo);
+        return z_layer_order(*a, objects, repo) < z_layer_order(*b, objects, repo);
     });
 
     ea::tikz::Document doc;
@@ -1032,7 +1115,7 @@ bool DiagramRenderer::RenderToPNGFile(const Diagram& diagram, Repository& repo, 
     // Sort objects by EA Z-order (containers behind child nodes)
     std::stable_sort(objects.begin(), objects.end(), [&](const auto& a, const auto& b) {
         if (!a || !b) return static_cast<bool>(a);
-        return z_layer_order(*a, repo) < z_layer_order(*b, repo);
+        return z_layer_order(*a, objects, repo) < z_layer_order(*b, objects, repo);
     });
 
     // Render nodes
@@ -1064,6 +1147,7 @@ bool DiagramRenderer::RenderToPNGFile(const Diagram& diagram, Repository& repo, 
         if (otype == ObjectType::InitialNode || otype == ObjectType::FinalState) {
             const double d = std::min(r.width, r.height);
             const double cx = r.x + r.width / 2.0, cy = r.y + r.height / 2.0;
+            cairo_new_sub_path(cr);
             cairo_arc(cr, cx, cy, d / 2.0, 0, 2 * std::numbers::pi);
             if (otype == ObjectType::InitialNode) {
                 cairo_hex(cr, nord::OnSurface);
@@ -1074,6 +1158,7 @@ bool DiagramRenderer::RenderToPNGFile(const Diagram& diagram, Repository& repo, 
                 cairo_hex(cr, nord::OnSurface);
                 cairo_set_line_width(cr, 1.8);
                 cairo_stroke(cr);
+                cairo_new_sub_path(cr);
                 cairo_arc(cr, cx, cy, d * 0.3, 0, 2 * std::numbers::pi);
                 cairo_fill(cr);
             }
@@ -1092,6 +1177,59 @@ bool DiagramRenderer::RenderToPNGFile(const Diagram& diagram, Repository& repo, 
             cairo_hex(cr, nord::Warning);
             cairo_set_line_width(cr, 1.5);
             cairo_stroke(cr);
+            continue;
+        }
+
+        if (otype == ObjectType::Action || otype == ObjectType::Activity || otype == ObjectType::ExceptionHandler) {
+            const bool is_container = (otype == ObjectType::Activity && diagram_object_contains_child(*obj, objects, repo));
+            const double rad = std::min(16.0, std::min(r.width, r.height) * 0.35);
+            cairo_rounded_rect(cr, r.x, r.y, r.width, r.height, rad);
+            if (is_container) {
+                cairo_hex_alpha(cr, nord::SurfaceContainer, 0.28);
+                cairo_fill_preserve(cr);
+                cairo_hex(cr, nord::Primary);
+                cairo_set_line_width(cr, 1.3);
+                cairo_stroke(cr);
+                cairo_draw_wrapped_centered(cr, {r.x, r.y + 2.0, r.width, std::min(28.0, r.height * 0.30)},
+                                            name, 10.0, nord::OnSurface);
+            } else {
+                cairo_hex(cr, nord::SurfaceContainer);
+                cairo_fill_preserve(cr);
+                cairo_hex(cr, otype == ObjectType::ExceptionHandler ? nord::Warning : nord::Primary);
+                cairo_set_line_width(cr, 1.3);
+                cairo_stroke(cr);
+                cairo_draw_wrapped_centered(cr, r, name, 11.0, nord::OnSurface);
+            }
+            continue;
+        }
+
+        if (otype == ObjectType::ObjectNode) {
+            const bool is_pin = (r.width <= 28.0 && r.height <= 28.0);
+            cairo_rounded_rect(cr, r.x, r.y, r.width, r.height, is_pin ? 2.0 : 5.0);
+            cairo_hex(cr, is_pin ? nord::SurfaceHigh : nord::SurfaceContainer);
+            cairo_fill_preserve(cr);
+            cairo_hex(cr, is_pin ? nord::Warning : nord::Primary);
+            cairo_set_line_width(cr, 1.3);
+            cairo_stroke(cr);
+            if (!is_pin) cairo_draw_wrapped_centered(cr, r, name, 10.0, nord::OnSurface);
+            continue;
+        }
+
+        if (otype == ObjectType::UseCase) {
+            cairo_save(cr);
+            cairo_translate(cr, r.x + r.width / 2.0, r.y + r.height / 2.0);
+            cairo_scale(cr, r.width / 2.0, r.height / 2.0);
+            cairo_new_sub_path(cr);
+            cairo_arc(cr, 0.0, 0.0, 1.0, 0.0, 2.0 * std::numbers::pi);
+            cairo_restore(cr);
+            cairo_hex(cr, style.body);
+            cairo_fill_preserve(cr);
+            cairo_hex(cr, style.accent);
+            cairo_set_line_width(cr, 1.2);
+            cairo_stroke(cr);
+            const double mx = r.width * 0.12, my = r.height * 0.10;
+            cairo_draw_wrapped_centered(cr, {r.x + mx, r.y + my, r.width - 2.0 * mx, r.height - 2.0 * my},
+                                        name, 11.0, nord::OnSurface);
             continue;
         }
 

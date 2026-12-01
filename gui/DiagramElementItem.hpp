@@ -50,6 +50,8 @@ public:
     enum class SymbolStyle { Standard, Lifeline, Frame };
     void setSymbolStyle(SymbolStyle style);
     SymbolStyle symbolStyle() const { return m_style; }
+    void setIsContainer(bool isContainer);
+    bool isContainer() const { return m_isContainer; }
     // Execution specifications in scene y (top, bottom, nesting depth); only drawn on lifelines
     struct Activation { double top; double bottom; int depth; };
     void setActivations(std::vector<Activation> activations);
@@ -98,7 +100,9 @@ private:
     ea::Repository& m_repo;
     QRectF m_rect;
     SymbolStyle m_style{SymbolStyle::Standard};
+    bool m_isContainer{false};
     std::vector<Activation> m_activations;
+    void updateZOrder();
     bool paintInteractionSymbol(QPainter* painter, bool selected);
     std::vector<ConnectorEndpointObserver*> m_connectors;
 

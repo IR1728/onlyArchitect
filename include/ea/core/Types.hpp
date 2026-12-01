@@ -40,6 +40,7 @@ enum class ObjectType {
     JoinNode,
     ObjectNode,
     ActivityPartition,    // UML swimlane / partition
+    ExceptionHandler,     // UML exception handler body
     Event,                // SendSignal (NType=0) / AcceptEvent (NType=1)
     Requirement,
     Issue,
@@ -74,6 +75,7 @@ enum class ConnectorType {
     NoteLink,
     ControlFlow,
     ObjectFlow,
+    InterruptFlow,        // UML interrupting edge / exception handler flow (lightning bolt)
     Transition,
     Message,
     Nesting,
