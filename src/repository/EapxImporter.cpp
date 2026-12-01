@@ -11,7 +11,7 @@
 #include <iostream>
 #include <mutex>
 #include <sstream>
-#include <sqlite3.h>
+#include "ea/repository/SqliteHandle.hpp"
 #include <thread>
 #include <vector>
 #ifdef _WIN32
@@ -571,12 +571,13 @@ EapxImporter::ConversionResult EapxImporter::ConvertToSqliteDetailed(const std::
     const fs::path tmpFsPath = utf8ToPath(tmp_qea_path);
     fs::remove(tmpFsPath, ec);
 
-    sqlite3* db = nullptr;
-    if (sqlite3_open(tmp_qea_path.c_str(), &db) != SQLITE_OK) {
+    // Owned by RAII: closed on every early return below, before the temp file is removed
+    sqlite::Database dbOwner = sqlite::open_database(tmp_qea_path.c_str());
+    if (!dbOwner) {
         result.error = "No se pudo crear la base de datos SQLite temporal en: " + tmp_qea_path;
-        if (db) sqlite3_close(db);
         return result;
     }
+    sqlite3* const db = dbOwner.get();
 
     sqlite3_exec(db, "PRAGMA synchronous = OFF; PRAGMA journal_mode = MEMORY; PRAGMA temp_store = MEMORY;", nullptr, nullptr, nullptr);
 
@@ -584,7 +585,7 @@ EapxImporter::ConversionResult EapxImporter::ConvertToSqliteDetailed(const std::
     executeSqlBatchTolerant(db, schemaRes.out, false, ddlOk, ddlFail);
     if (ddlOk == 0) {
         result.error = "No se pudo crear ninguna tabla SQLite a partir del esquema extraído.";
-        sqlite3_close(db);
+        dbOwner.reset(); // close before deleting the file (required on Windows)
         fs::remove(tmpFsPath, ec);
         return result;
     }
@@ -604,7 +605,7 @@ EapxImporter::ConversionResult EapxImporter::ConvertToSqliteDetailed(const std::
 
     if (tables.empty()) {
         result.error = "mdb-tables no encontró tablas en el archivo " + result.detectedFormat + ".";
-        sqlite3_close(db);
+        dbOwner.reset(); // close before deleting the file (required on Windows)
         fs::remove(tmpFsPath, ec);
         return result;
     }
@@ -658,7 +659,7 @@ EapxImporter::ConversionResult EapxImporter::ConvertToSqliteDetailed(const std::
 
     sqlite3_exec(db, "COMMIT;", nullptr, nullptr, nullptr);
     sqlite3_exec(db, "PRAGMA journal_mode = DELETE; PRAGMA synchronous = FULL;", nullptr, nullptr, nullptr);
-    sqlite3_close(db);
+    dbOwner.reset(); // flush and close before the file is renamed
 
     fs::remove(dstFsPath, ec);
     fs::rename(tmpFsPath, dstFsPath, ec);

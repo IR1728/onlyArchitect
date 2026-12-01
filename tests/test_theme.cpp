@@ -6,6 +6,9 @@
 #include <QApplication>
 #include <QImage>
 #include <QLabel>
+#include <QSettings>
+#include <QStyleHints>
+#include <QTreeWidget>
 #include <cassert>
 #include <filesystem>
 #include <iostream>
@@ -15,6 +18,7 @@
 #include "ea/repository/Repository.hpp"
 #include "gui/DarkTheme.hpp"
 #include "gui/M3Icons.hpp"
+#include "gui/ThemeManager.hpp"
 #include "gui/UmlIcons.hpp"
 
 namespace {
@@ -141,17 +145,177 @@ void testSvgSymbols() {
     std::cout << "  [ok] SVG note wrapping, actor and component symbols\n";
 }
 
+void requireContrast(const char* what, const QColor& fg, const QColor& bg, double minimum) {
+    const double ratio = contrastRatio(fg, bg);
+    if (ratio < minimum) {
+        std::cerr << "  contrast " << what << ": " << fg.name().toStdString() << " on " << bg.name().toStdString() << " = "
+                  << ratio << " < " << minimum << "\n";
+        assert(false);
+    }
+}
+
+// WCAG 2.x (plan §6.1): body text AA 4.5, large text / UI parts 3.0
+void checkSchemeContrast(const M3ColorScheme& s) {
+    for (const QColor& bg : {s.surface, s.surfaceLow, s.surfaceContainer, s.surfaceHigh}) {
+        requireContrast("onSurface", s.onSurface, bg, 7.0);
+        requireContrast("onSurfaceVariant", s.onSurfaceVariant, bg, 4.5);
+    }
+    requireContrast("onSurfaceMuted", s.onSurfaceMuted, s.surfaceContainer, 4.5);
+    requireContrast("primary", s.primary, s.canvasBackground, 4.5);
+    requireContrast("onPrimary", s.onPrimary, s.primary, 4.5);
+    requireContrast("onPrimaryContainer", s.onPrimaryContainer, s.primaryContainer, 4.5);
+    requireContrast("onSecondaryContainer", s.onSecondaryContainer, s.secondaryContainer, 4.5);
+    requireContrast("inverse (tooltip)", s.inverseOnSurface, s.inverseSurface, 4.5);
+    requireContrast("connector", s.connectorLine, s.canvasBackground, 3.0);
+    requireContrast("symbolBorder", s.symbolBorder, s.canvasBackground, 3.0);
+    for (const QColor& code : {s.codeKeyword, s.codeString, s.codeNumber, s.codeType, s.codeVariable, s.codeComment}) {
+        requireContrast("code token", code, s.codeBackground, 4.5);
+    }
+}
+
+void testContrast() {
+    checkSchemeContrast(M3ColorScheme::geminiLight());
+    const M3ColorScheme light = M3ColorScheme::geminiLight();
+    requireContrast("error", light.error, light.surface, 4.5);
+    requireContrast("success", light.success, light.surface, 4.5);
+    requireContrast("onErrorContainer", light.onErrorContainer, light.errorContainer, 4.5);
+    requireContrast("onWarningContainer", light.onWarningContainer, light.warningContainer, 4.5);
+    requireContrast("onSuccessContainer", light.onSuccessContainer, light.successContainer, 4.5);
+    requireContrast("outline", light.outline, light.surface, 3.0);
+
+    const M3ColorScheme dark = M3ColorScheme::currentDark();
+    requireContrast("dark onSurface", dark.onSurface, dark.surface, 7.0);
+    requireContrast("dark primary", dark.primary, dark.canvasBackground, 4.5);
+
+    // A custom pale seed is darkened in light mode until it is readable on white
+    for (const char* seed : {"#FFD54F", "#A3BE8C", "#88C0D0", "#FF80AB"}) {
+        const M3ColorScheme s = M3ColorScheme::fromSeed(QColor(seed), true);
+        assert(s.isLight);
+        requireContrast("seeded primary", s.primary, QColor("#FFFFFF"), 4.5);
+        requireContrast("seeded secondary", s.secondary, QColor("#FFFFFF"), 4.5);
+        requireContrast("seeded onPrimaryContainer", s.onPrimaryContainer, s.primaryContainer, 4.5);
+    }
+    assert(readableOn(QColor("#FFFFFF")) == QColor("#1F1F1F"));
+    assert(readableOn(QColor("#1E222A")) == QColor("#FFFFFF"));
+    std::cout << "  [ok] WCAG contrast of the light and dark schemes\n";
+}
+
+QColor inkOf(const QIcon& icon) {
+    const QImage img = icon.pixmap(M3Icons::LargeSize, QIcon::Normal, QIcon::Off).toImage().convertToFormat(QImage::Format_ARGB32);
+    QColor best;
+    for (int y = 0; y < img.height(); ++y) {
+        for (int x = 0; x < img.width(); ++x) {
+            const QColor c = img.pixelColor(x, y);
+            if (!best.isValid() || c.alpha() > best.alpha()) best = c;
+        }
+    }
+    return best;
+}
+
+int near(const QColor& a, const QColor& b) {
+    return std::abs(a.red() - b.red()) + std::abs(a.green() - b.green()) + std::abs(a.blue() - b.blue());
+}
+
+void testThemeSwitching() {
+    auto& theme = ThemeManager::instance();
+    theme.setMode(ThemeMode::Dark);
+    assert(!m3().isLight && m3().primary == QColor("#88C0D0"));
+
+    int changes = 0;
+    const auto conn = QObject::connect(&theme, &ThemeManager::themeChanged, [&changes](const M3ColorScheme&) { ++changes; });
+
+    QLabel label;
+    setThemedStyleSheet(&label, "color: @primary; background: @primary/38;");
+    assert(label.styleSheet() == "color: #88c0d0; background: rgba(136, 192, 208, 38);");
+
+    QTreeWidget tree;
+    auto* item = new QTreeWidgetItem(&tree, QStringList{"Clase"});
+    item->setForeground(0, m3().onSurfaceMuted);
+
+    const QIcon folder = M3Icons::icon("folder");
+    assert(near(inkOf(folder), m3().onSurfaceVariant) < 24);
+
+    // Dark -> Light: palette, QSS, cached item colors and live icons all follow
+    theme.setMode(ThemeMode::Light);
+    assert(changes == 1);
+    assert(m3().isLight && m3().primary == QColor("#0B57D0"));
+    assert(qApp->palette().color(QPalette::Window) == m3().surface);
+    assert(label.styleSheet() == "color: #0b57d0; background: rgba(11, 87, 208, 38);");
+    assert(item->foreground(0).color() == M3ColorScheme::geminiLight().onSurfaceMuted);
+    assert(near(inkOf(folder), M3ColorScheme::geminiLight().onSurfaceVariant) < 24);
+    assert(QSettings().value(ThemeManager::ModeSetting).toString() == "light");
+
+    theme.setMode(ThemeMode::Light); // same scheme: no signal
+    assert(changes == 1);
+
+    // System: follows the platform preference (offscreen reports none -> dark)
+    theme.setMode(ThemeMode::System);
+    const bool systemLight = QGuiApplication::styleHints()->colorScheme() == Qt::ColorScheme::Light;
+    assert(m3().isLight == systemLight && theme.isLight() == systemLight);
+
+    // Persisted mode is read back
+    theme.setMode(ThemeMode::Light);
+    theme.loadFromSettings();
+    assert(theme.mode() == ThemeMode::Light);
+
+    theme.toggle();
+    assert(theme.mode() == ThemeMode::Dark && !m3().isLight);
+    assert(label.styleSheet() == "color: #88c0d0; background: rgba(136, 192, 208, 38);");
+    assert(item->foreground(0).color() == M3ColorScheme::currentDark().onSurfaceMuted);
+    assert(ThemeManager::modeFromKey("LIGHT") == ThemeMode::Light && ThemeManager::modeFromKey("??") == ThemeMode::Dark);
+
+    QObject::disconnect(conn);
+    QSettings().remove(ThemeManager::ModeSetting);
+    std::cout << "  [ok] hot swap dark -> light -> system -> dark, persistence, live icons and items\n";
+}
+
+void testLightExport() {
+    const auto db = std::filesystem::temp_directory_path() / "onlyarchitect_test_theme_light.qea";
+    std::filesystem::remove(db);
+    ea::Repository repo;
+    assert(repo.CreateRepository(db.string()));
+    const int pkg = repo.GetModels().GetAt(0)->GetPackageID();
+    const int cls = addElement(repo, pkg, ea::ObjectType::Class, "Pedido");
+    ea::Diagram d;
+    d.SetName("Claro");
+    d.SetType(ea::DiagramType::Logical);
+    d.SetPackageID(pkg);
+    repo.SaveDiagram(d);
+    auto diagram = repo.GetDiagramByID(d.GetDiagramID());
+    place(repo, *diagram, cls, 40, 40, 160, 90);
+
+    ea::DiagramRenderer renderer;
+    const std::string dark = renderer.RenderToSVG(*diagram, repo);
+    renderer.SetTheme(ea::DiagramRenderer::Theme::Light);
+    const std::string light = renderer.RenderToSVG(*diagram, repo);
+    assert(dark.find("#1E222A") != std::string::npos);
+    assert(light.find("#1E222A") == std::string::npos);
+    assert(light.find("#1F1F1F") != std::string::npos); // dark ink on white
+    assert(light.find(">Pedido</text>") != std::string::npos);
+    const std::string tikz = renderer.RenderToTikZ(*diagram, repo);
+    assert(tikz.find("1E222A") == std::string::npos);
+
+    repo.CloseFile();
+    std::filesystem::remove(db);
+    std::cout << "  [ok] light SVG / TikZ export\n";
+}
+
 } // namespace
 
 int main(int argc, char* argv[]) {
     qputenv("QT_QPA_PLATFORM", "offscreen");
     QApplication app(argc, argv);
+    QCoreApplication::setOrganizationName("onlyArchitectTests"); // never touch the user's settings
+    QCoreApplication::setApplicationName("test_theme");
     std::cout << "Running M3 theme tests\n";
     testColorScheme();
     testThemedStyleSheets();
     testSymbolFont();
     testUmlGlyphs();
     testSvgSymbols();
+    testContrast();
+    testThemeSwitching();
+    testLightExport();
     std::cout << "All M3 theme tests passed\n";
     return 0;
 }
