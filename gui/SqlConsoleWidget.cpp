@@ -1,5 +1,6 @@
 #include "SqlConsoleWidget.hpp"
 #include "DarkTheme.hpp"
+#include "CodeHighlighter.hpp"
 #include <QVBoxLayout>
 #include <QHBoxLayout>
 #include <QHeaderView>
@@ -19,10 +20,12 @@ SqlConsoleWidget::SqlConsoleWidget(ea::Repository& repo, QWidget* parent)
     m_queryEdit->setMaximumHeight(70);
     m_queryEdit->setFont(ea::gui::M3Typography::bodySmallMono());
     m_queryEdit->setText("SELECT Object_ID, Name, Object_Type, Status FROM t_object LIMIT 20;");
+    ea::gui::setThemedStyleSheet(m_queryEdit, "QTextEdit { background-color: @codeBackground; color: @onSurface; }");
+    new ea::gui::CodeHighlighter(m_queryEdit->document(), ea::gui::CodeHighlighter::Language::Sql);
     topLayout->addWidget(m_queryEdit);
 
     m_execButton = new QPushButton("▶ Execute", this);
-    ea::gui::setThemedStyleSheet(m_execButton, "font-weight: bold; background-color: @primaryStrong; color: white; padding: 10px 16px; border-radius: 4px;");
+    ea::gui::setThemedStyleSheet(m_execButton, "font-weight: bold; background-color: @primaryStrong; color: @onPrimary; padding: 10px 16px; border-radius: 4px;");
     topLayout->addWidget(m_execButton);
     mainLayout->addLayout(topLayout);
 

@@ -11,8 +11,15 @@ namespace ea {
 
 class DiagramRenderer {
 public:
+    // Colors of the exported drawing: dark (Nord, as the canvas by default) or light (Gemini, also
+    // what printed documentation usually wants)
+    enum class Theme { Dark, Light };
+
     DiagramRenderer();
     ~DiagramRenderer();
+
+    void SetTheme(Theme theme) { m_theme = theme; }
+    Theme GetTheme() const { return m_theme; }
 
     // Renders the diagram directly to an SVG string or file
     std::string RenderToSVG(const Diagram& diagram, Repository& repo);
@@ -31,6 +38,8 @@ private:
 
     void RenderCairoObject(void* cr, const DiagramObject& dobj, Repository& repo, const CoordinateSystem& coords);
     void RenderCairoConnector(void* cr, const DiagramLink& dlink, Repository& repo, const CoordinateSystem& coords);
+
+    Theme m_theme{Theme::Dark};
 };
 
 } // namespace ea

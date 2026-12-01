@@ -27,7 +27,6 @@ constexpr qreal BorderWidth = 1.0;
 constexpr qreal StereotypeLineH = 14.0;
 constexpr qreal NameLineH = 20.0;
 constexpr qreal ShadowOffsetY = 3.0;
-constexpr int ShadowAlpha = 110;
 constexpr qreal NoteFold = 12.0;
 
 QColor mix(const QColor& a, const QColor& b, qreal t) {
@@ -42,8 +41,34 @@ struct Tones {
     QColor accent;
 };
 
+// Light (plan §3): pastel fills with a clean border per family, legible zoomed out and in print
+Tones lightTonesFor(ObjectType type) {
+    switch (type) {
+        case ObjectType::Interface:
+        case ObjectType::Enumeration: return {QColor("#F4FAF6"), QColor("#DCF2E4"), QColor("#188038")};
+        case ObjectType::UseCase:
+        case ObjectType::Actor: return {QColor("#F0F6FF"), QColor("#D3E3FD"), QColor("#0B57D0")};
+        case ObjectType::Component:
+        case ObjectType::Artifact:
+        case ObjectType::Node:
+        case ObjectType::Device:
+        case ObjectType::ExecutionEnvironment: return {QColor("#F6F2FD"), QColor("#E8DEF8"), QColor("#6750A4")};
+        case ObjectType::Activity:
+        case ObjectType::Action:
+        case ObjectType::State:
+        case ObjectType::StateMachine: return {QColor("#FFF8F0"), QColor("#FEEAD1"), QColor("#B55908")};
+        case ObjectType::Package:
+        case ObjectType::Boundary: return {QColor("#F8FAFD"), QColor("#E9EEF6"), QColor("#747775")};
+        case ObjectType::Note: return {QColor("#FEF9E7"), QColor("#FCEFC7"), QColor("#B06000")};
+        case ObjectType::Lifeline: return {QColor("#F0F4F9"), QColor("#D3E3FD"), QColor("#0B57D0")};
+        case ObjectType::Port: return {QColor("#E9EEF6"), QColor("#E9EEF6"), QColor("#00639B")};
+        default: return {QColor("#FFFFFF"), QColor("#E9EEF6"), QColor("#5F6368")}; // Class, Object, DataType...
+    }
+}
+
 Tones tonesFor(ObjectType type) {
     const auto& c = ea::gui::m3();
+    if (c.isLight) return lightTonesFor(type);
     switch (type) {
         case ObjectType::Interface: return {c.surfaceContainer, c.surfaceHigh, c.tertiary};
         case ObjectType::Enumeration: return {c.surfaceContainer, c.surfaceHigh, c.secondary};
@@ -82,7 +107,7 @@ QPainterPath outlinePath(const QRectF& rect, ObjectType type) {
 
 // M3 elevation 1: soft ambient shadow instead of a hard drop shadow
 void paintShadow(QPainter* p, const QPainterPath& path) {
-    p->fillPath(path.translated(0, ShadowOffsetY), withAlpha(ea::gui::m3().surfaceLowest, ShadowAlpha));
+    p->fillPath(path.translated(0, ShadowOffsetY), ea::gui::m3().shadow);
 }
 
 void paintCard(QPainter* p, const QPainterPath& path, const QColor& body, const QColor& border) {
@@ -182,7 +207,7 @@ void paintHeader(QPainter* p, const QRectF& rect, const QPainterPath& card, cons
     qreal y = rect.top() + (c.stereotype.isEmpty() ? 2.0 : 3.0);
     if (!c.stereotype.isEmpty()) {
         drawCentered(p, QRectF(rect.left() + 4.0, y, availW, StereotypeLineH), guillemets(c.stereotype),
-                     M3Typography::labelMedium(), t.accent == ea::gui::m3().outline ? ea::gui::m3().primary : t.accent);
+                     M3Typography::labelMedium(), (t.accent == ea::gui::m3().outline || t.accent == QColor("#5F6368")) ? ea::gui::m3().primary : t.accent);
         y += StereotypeLineH;
     }
 

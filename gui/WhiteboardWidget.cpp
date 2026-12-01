@@ -14,6 +14,16 @@
 namespace ea {
 
 static QPair<QColor, QColor> getNoteColors(NoteColor c) {
+    const auto& s = ea::gui::m3();
+    if (s.isLight) { // pastel paper with dark ink: legible on the white board
+        switch (c) {
+        case NoteColor::Yellow: return {s.warningContainer, s.onWarningContainer};
+        case NoteColor::Pink: return {s.errorContainer, s.onErrorContainer};
+        case NoteColor::Green: return {s.successContainer, s.onSuccessContainer};
+        case NoteColor::Cyan: return {s.primaryContainer, s.onPrimaryContainer};
+        case NoteColor::Purple: return {s.tertiaryContainer, QColor("#21005D")};
+        }
+    }
     switch (c) {
     case NoteColor::Yellow:
         return {ea::gui::m3().warning, ea::gui::m3().surfaceLowest}; // Amarillo cálido, texto oscuro
@@ -66,7 +76,7 @@ void StickyNoteItem::paint(QPainter* painter, const QStyleOptionGraphicsItem* /*
     auto [bg, fg] = getNoteColors(m_color);
 
     // Sombra suave
-    painter->setBrush(ea::gui::withAlpha(ea::gui::m3().surfaceLowest, 50));
+    painter->setBrush(ea::gui::m3().isLight ? ea::gui::m3().shadow : ea::gui::withAlpha(ea::gui::m3().surfaceLowest, 50));
     painter->setPen(Qt::NoPen);
     painter->drawRoundedRect(m_rect.translated(4, 5), 6.0, 6.0);
 
@@ -105,7 +115,7 @@ void StickyNoteItem::paint(QPainter* painter, const QStyleOptionGraphicsItem* /*
     authFont.setItalic(true);
     authFont.setPointSize(7.5);
     painter->setFont(authFont);
-    painter->setPen(fg.lighter(130));
+    painter->setPen(ea::gui::m3().isLight ? ea::gui::withAlpha(fg, 190) : fg.lighter(130)); // secondary ink, still legible
     QRectF authRect(m_rect.left() + 10, m_rect.bottom() - 20, m_rect.width() - 20, 16);
     painter->drawText(authRect, Qt::AlignRight | Qt::AlignVCenter, m_author);
 }

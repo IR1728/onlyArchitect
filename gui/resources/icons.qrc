@@ -108,5 +108,8 @@
     <file alias="warning.svg">icons/material-symbols-rounded/warning.svg</file>
     <file alias="zoom_in.svg">icons/material-symbols-rounded/zoom_in.svg</file>
     <file alias="zoom_out.svg">icons/material-symbols-rounded/zoom_out.svg</file>
+    <file alias="contrast.svg">icons/material-symbols-rounded/contrast.svg</file>
+    <file alias="dark_mode.svg">icons/material-symbols-rounded/dark_mode.svg</file>
+    <file alias="light_mode.svg">icons/material-symbols-rounded/light_mode.svg</file>
 </qresource>
 </RCC>

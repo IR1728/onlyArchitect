@@ -6,6 +6,7 @@
 #include "ea/core/Utils.hpp"
 #include <iostream>
 #include <sstream>
+#include <utility>
 #include <unordered_set>
 
 namespace ea {
@@ -18,31 +19,20 @@ SqliteStorageEngine::~SqliteStorageEngine() {
 
 bool SqliteStorageEngine::Open(const std::string& path) {
     Close();
-    m_path = path;
-    int rc = sqlite3_open(path.c_str(), &m_db);
-    if (rc != SQLITE_OK) {
-        if (m_db) {
-            sqlite3_close(m_db);
-            m_db = nullptr;
-        }
-        return false;
-    }
+    sqlite::Database db = sqlite::open_database(path.c_str());
+    if (!db) return false;
     // sqlite3_open is lazy: it accepts any file and only fails on the first query
     // ("file is not a database"). Touch the schema now so non-SQLite files are rejected.
-    if (sqlite3_exec(m_db, "SELECT count(*) FROM sqlite_master;", nullptr, nullptr, nullptr) != SQLITE_OK) {
-        sqlite3_close(m_db);
-        m_db = nullptr;
-        m_path.clear();
-        return false;
+    if (sqlite3_exec(db.get(), "SELECT count(*) FROM sqlite_master;", nullptr, nullptr, nullptr) != SQLITE_OK) {
+        return false; // `db` closes itself
     }
+    m_db = std::move(db);
+    m_path = path;
     return true;
 }
 
 void SqliteStorageEngine::Close() {
-    if (m_db) {
-        sqlite3_close(m_db);
-        m_db = nullptr;
-    }
+    m_db.reset();
     m_path.clear();
     m_package_cache.clear();
     m_element_cache.clear();
@@ -141,10 +131,8 @@ std::vector<std::shared_ptr<Package>> SqliteStorageEngine::LoadRootPackages() {
                       "WHERE Parent_ID = 0 OR Parent_ID NOT IN (SELECT Package_ID FROM t_package) "
                       "ORDER BY Package_ID ASC;";
 
-    sqlite3_stmt* stmt = nullptr;
-    if (sqlite3_prepare_v2(m_db, sql, -1, &stmt, nullptr) != SQLITE_OK) {
-        return roots;
-    }
+    sqlite::Statement stmt(m_db.get(), sql);
+    if (!stmt) return roots;
 
     while (sqlite3_step(stmt) == SQLITE_ROW) {
         int id = sqlite3_column_int(stmt, 0);
@@ -168,7 +156,6 @@ std::vector<std::shared_ptr<Package>> SqliteStorageEngine::LoadRootPackages() {
         m_package_cache[id] = pkg;
         roots.push_back(pkg);
     }
-    sqlite3_finalize(stmt);
 
     for (auto& root : roots) {
         LoadPackageChildren(*root);
@@ -184,8 +171,7 @@ void SqliteStorageEngine::LoadPackageChildren(Package& pkg) {
     // 1. Sub-packages
     const char* pkg_sql = "SELECT Package_ID, Parent_ID, Name, Notes, ea_guid, Version, UMLVersion "
                           "FROM t_package WHERE Parent_ID = ? ORDER BY Name ASC;";
-    sqlite3_stmt* stmt = nullptr;
-    if (sqlite3_prepare_v2(m_db, pkg_sql, -1, &stmt, nullptr) == SQLITE_OK) {
+    if (sqlite::Statement stmt(m_db.get(), pkg_sql); stmt) {
         sqlite3_bind_int(stmt, 1, pkg_id);
         while (sqlite3_step(stmt) == SQLITE_ROW) {
             int id = sqlite3_column_int(stmt, 0);
@@ -209,14 +195,13 @@ void SqliteStorageEngine::LoadPackageChildren(Package& pkg) {
             pkg.GetPackages().AddExisting(sub_pkg);
             LoadPackageChildren(*sub_pkg);
         }
-        sqlite3_finalize(stmt);
     }
 
     // 2. Elements in this package (top-level elements in package)
     const std::string elem_sql = std::string("SELECT ") + kElementColumns +
                                  " FROM t_object WHERE Package_ID = ? AND (ParentID = 0 OR ParentID IS NULL) "
                                  "ORDER BY Name ASC;";
-    if (sqlite3_prepare_v2(m_db, elem_sql.c_str(), -1, &stmt, nullptr) == SQLITE_OK) {
+    if (sqlite::Statement stmt(m_db.get(), elem_sql.c_str()); stmt) {
         sqlite3_bind_int(stmt, 1, pkg_id);
         while (sqlite3_step(stmt) == SQLITE_ROW) {
             auto elem = element_from_row(stmt);
@@ -224,14 +209,13 @@ void SqliteStorageEngine::LoadPackageChildren(Package& pkg) {
             LoadElementDetails(*elem);
             pkg.GetElements().AddExisting(elem);
         }
-        sqlite3_finalize(stmt);
     }
 
     // 3. Diagrams in this package
     const char* diag_sql = "SELECT Diagram_ID, Package_ID, ParentID, Diagram_Type, Name, "
                            "Version, Author, Notes, Stereotype, cx, cy, Scale, ea_guid "
                            "FROM t_diagram WHERE Package_ID = ? ORDER BY Name ASC;";
-    if (sqlite3_prepare_v2(m_db, diag_sql, -1, &stmt, nullptr) == SQLITE_OK) {
+    if (sqlite::Statement stmt(m_db.get(), diag_sql); stmt) {
         sqlite3_bind_int(stmt, 1, pkg_id);
         while (sqlite3_step(stmt) == SQLITE_ROW) {
             int id = sqlite3_column_int(stmt, 0);
@@ -266,7 +250,6 @@ void SqliteStorageEngine::LoadPackageChildren(Package& pkg) {
             LoadDiagramDetails(*diag);
             pkg.GetDiagrams().AddExisting(diag);
         }
-        sqlite3_finalize(stmt);
     }
 }
 
@@ -278,8 +261,7 @@ void SqliteStorageEngine::LoadElementDetails(Element& elem) {
     const char* attr_sql = "SELECT ID, Object_ID, Name, Scope, Type, [Default], Notes, Pos, ea_guid, "
                            "IsStatic, Const, LowerBound, UpperBound "
                            "FROM t_attribute WHERE Object_ID = ? ORDER BY Pos ASC;";
-    sqlite3_stmt* stmt = nullptr;
-    if (sqlite3_prepare_v2(m_db, attr_sql, -1, &stmt, nullptr) == SQLITE_OK) {
+    if (sqlite::Statement stmt(m_db.get(), attr_sql); stmt) {
         sqlite3_bind_int(stmt, 1, elem_id);
         while (sqlite3_step(stmt) == SQLITE_ROW) {
             auto attr = std::make_shared<Attribute>();
@@ -306,14 +288,17 @@ void SqliteStorageEngine::LoadElementDetails(Element& elem) {
             attr->SetUpperBound(column_text(stmt, 12, "1"));
             elem.GetAttributes().AddExisting(attr);
         }
-        sqlite3_finalize(stmt);
     }
 
     // Operations / Methods
     const char* op_sql = "SELECT OperationID, Object_ID, Name, Scope, Type, Notes, Pos, ea_guid, "
                          "IsStatic, Abstract, Const "
                          "FROM t_operation WHERE Object_ID = ? ORDER BY Pos ASC;";
-    if (sqlite3_prepare_v2(m_db, op_sql, -1, &stmt, nullptr) == SQLITE_OK) {
+    // Compiled once and re-run per operation (sqlite3_reset) instead of re-prepared in the loop
+    const char* param_sql = "SELECT Name, Type, [Default], Kind, Pos "
+                            "FROM t_operationparams WHERE OperationID = ? ORDER BY Pos ASC;";
+    const sqlite::Statement param_stmt(m_db.get(), param_sql);
+    if (sqlite::Statement stmt(m_db.get(), op_sql); stmt) {
         sqlite3_bind_int(stmt, 1, elem_id);
         while (sqlite3_step(stmt) == SQLITE_ROW) {
             auto meth = std::make_shared<Method>();
@@ -339,10 +324,8 @@ void SqliteStorageEngine::LoadElementDetails(Element& elem) {
             meth->SetConst(sqlite3_column_int(stmt, 10) != 0);
 
             // Load parameters for operation
-            const char* param_sql = "SELECT Name, Type, [Default], Kind, Pos "
-                                   "FROM t_operationparams WHERE OperationID = ? ORDER BY Pos ASC;";
-            sqlite3_stmt* param_stmt = nullptr;
-            if (sqlite3_prepare_v2(m_db, param_sql, -1, &param_stmt, nullptr) == SQLITE_OK) {
+            if (param_stmt) {
+                sqlite3_reset(param_stmt);
                 sqlite3_bind_int(param_stmt, 1, op_id);
                 while (sqlite3_step(param_stmt) == SQLITE_ROW) {
                     Parameter param;
@@ -357,18 +340,16 @@ void SqliteStorageEngine::LoadElementDetails(Element& elem) {
                     param.pos = sqlite3_column_int(param_stmt, 4);
                     meth->AddParameter(std::move(param));
                 }
-                sqlite3_finalize(param_stmt);
             }
 
             elem.GetMethods().AddExisting(meth);
         }
-        sqlite3_finalize(stmt);
     }
 
     // Connectors connected to this element
     const std::string conn_sql = std::string("SELECT ") + kConnectorColumns +
                                  " FROM t_connector WHERE Start_Object_ID = ? OR End_Object_ID = ?;";
-    if (sqlite3_prepare_v2(m_db, conn_sql.c_str(), -1, &stmt, nullptr) == SQLITE_OK) {
+    if (sqlite::Statement stmt(m_db.get(), conn_sql.c_str()); stmt) {
         sqlite3_bind_int(stmt, 1, elem_id);
         sqlite3_bind_int(stmt, 2, elem_id);
         while (sqlite3_step(stmt) == SQLITE_ROW) {
@@ -382,7 +363,6 @@ void SqliteStorageEngine::LoadElementDetails(Element& elem) {
             m_connector_cache[c_id] = conn;
             elem.GetConnectors().AddExisting(conn);
         }
-        sqlite3_finalize(stmt);
     }
 }
 
@@ -394,8 +374,7 @@ void SqliteStorageEngine::LoadDiagramDetails(Diagram& diag) {
     const char* obj_sql = "SELECT Diagram_ID, Object_ID, RectLeft, RectTop, RectRight, RectBottom, "
                           "Sequence, ObjectStyle, Instance_ID "
                           "FROM t_diagramobjects WHERE Diagram_ID = ? ORDER BY Sequence ASC;";
-    sqlite3_stmt* stmt = nullptr;
-    if (sqlite3_prepare_v2(m_db, obj_sql, -1, &stmt, nullptr) == SQLITE_OK) {
+    if (sqlite::Statement stmt(m_db.get(), obj_sql); stmt) {
         sqlite3_bind_int(stmt, 1, diag_id);
         while (sqlite3_step(stmt) == SQLITE_ROW) {
             int d_id = sqlite3_column_int(stmt, 0);
@@ -413,14 +392,13 @@ void SqliteStorageEngine::LoadDiagramDetails(Diagram& diag) {
             dobj->SetInstanceID(inst_id);
             diag.GetDiagramObjects().AddExisting(dobj);
         }
-        sqlite3_finalize(stmt);
     }
 
     // Diagram links
     std::unordered_set<int> known_connector_ids;
     const char* link_sql = "SELECT DiagramID, ConnectorID, Geometry, Style, Hidden, Path, Instance_ID "
                            "FROM t_diagramlinks WHERE DiagramID = ?;";
-    if (sqlite3_prepare_v2(m_db, link_sql, -1, &stmt, nullptr) == SQLITE_OK) {
+    if (sqlite::Statement stmt(m_db.get(), link_sql); stmt) {
         sqlite3_bind_int(stmt, 1, diag_id);
         while (sqlite3_step(stmt) == SQLITE_ROW) {
             int d_id = sqlite3_column_int(stmt, 0);
@@ -440,7 +418,6 @@ void SqliteStorageEngine::LoadDiagramDetails(Diagram& diag) {
             diag.GetDiagramLinks().AddExisting(dlink);
             known_connector_ids.insert(c_id);
         }
-        sqlite3_finalize(stmt);
     }
 
     // Discover implicit connectors between diagram objects (EA convention: connectors between visible objects belong to diagram unless explicitly hidden)
@@ -457,8 +434,7 @@ void SqliteStorageEngine::LoadDiagramDetails(Diagram& diag) {
         std::string implicit_sql = "SELECT Connector_ID FROM t_connector "
                                    "WHERE Start_Object_ID IN (" + obj_ids_str + ") "
                                    "AND End_Object_ID IN (" + obj_ids_str + ");";
-        sqlite3_stmt* imp_stmt = nullptr;
-        if (sqlite3_prepare_v2(m_db, implicit_sql.c_str(), -1, &imp_stmt, nullptr) == SQLITE_OK) {
+        if (sqlite::Statement imp_stmt(m_db.get(), implicit_sql.c_str()); imp_stmt) {
             while (sqlite3_step(imp_stmt) == SQLITE_ROW) {
                 int c_id = sqlite3_column_int(imp_stmt, 0);
                 if (known_connector_ids.find(c_id) == known_connector_ids.end()) {
@@ -468,7 +444,6 @@ void SqliteStorageEngine::LoadDiagramDetails(Diagram& diag) {
                     known_connector_ids.insert(c_id);
                 }
             }
-            sqlite3_finalize(imp_stmt);
         }
     }
 }
@@ -479,8 +454,8 @@ std::shared_ptr<Package> SqliteStorageEngine::LoadPackage(int package_id) {
 
     const char* sql = "SELECT Package_ID, Parent_ID, Name, Notes, ea_guid, Version, UMLVersion "
                       "FROM t_package WHERE Package_ID = ?;";
-    sqlite3_stmt* stmt = nullptr;
-    if (sqlite3_prepare_v2(m_db, sql, -1, &stmt, nullptr) != SQLITE_OK) return nullptr;
+    sqlite::Statement stmt(m_db.get(), sql);
+    if (!stmt) return nullptr;
     sqlite3_bind_int(stmt, 1, package_id);
 
     std::shared_ptr<Package> pkg = nullptr;
@@ -501,7 +476,6 @@ std::shared_ptr<Package> SqliteStorageEngine::LoadPackage(int package_id) {
         pkg->SetUMLVersion(u ? u : "2.5");
         m_package_cache[package_id] = pkg;
     }
-    sqlite3_finalize(stmt);
 
     if (pkg) {
         LoadPackageChildren(*pkg);
@@ -511,14 +485,13 @@ std::shared_ptr<Package> SqliteStorageEngine::LoadPackage(int package_id) {
 
 std::shared_ptr<Package> SqliteStorageEngine::LoadPackageByGuid(const Guid& guid) {
     const char* sql = "SELECT Package_ID FROM t_package WHERE ea_guid = ?;";
-    sqlite3_stmt* stmt = nullptr;
-    if (sqlite3_prepare_v2(m_db, sql, -1, &stmt, nullptr) != SQLITE_OK) return nullptr;
+    sqlite::Statement stmt(m_db.get(), sql);
+    if (!stmt) return nullptr;
     sqlite3_bind_text(stmt, 1, guid.c_str(), -1, SQLITE_STATIC);
     int id = 0;
     if (sqlite3_step(stmt) == SQLITE_ROW) {
         id = sqlite3_column_int(stmt, 0);
     }
-    sqlite3_finalize(stmt);
     return id ? LoadPackage(id) : nullptr;
 }
 
@@ -527,8 +500,8 @@ std::shared_ptr<Element> SqliteStorageEngine::LoadElement(int element_id) {
     if (it != m_element_cache.end()) return it->second;
 
     const std::string sql = std::string("SELECT ") + kElementColumns + " FROM t_object WHERE Object_ID = ?;";
-    sqlite3_stmt* stmt = nullptr;
-    if (sqlite3_prepare_v2(m_db, sql.c_str(), -1, &stmt, nullptr) != SQLITE_OK) return nullptr;
+    sqlite::Statement stmt(m_db.get(), sql.c_str());
+    if (!stmt) return nullptr;
     sqlite3_bind_int(stmt, 1, element_id);
 
     std::shared_ptr<Element> elem = nullptr;
@@ -536,7 +509,6 @@ std::shared_ptr<Element> SqliteStorageEngine::LoadElement(int element_id) {
         elem = element_from_row(stmt);
         m_element_cache[element_id] = elem;
     }
-    sqlite3_finalize(stmt);
 
     if (elem) {
         LoadElementDetails(*elem);
@@ -546,14 +518,13 @@ std::shared_ptr<Element> SqliteStorageEngine::LoadElement(int element_id) {
 
 std::shared_ptr<Element> SqliteStorageEngine::LoadElementByGuid(const Guid& guid) {
     const char* sql = "SELECT Object_ID FROM t_object WHERE ea_guid = ?;";
-    sqlite3_stmt* stmt = nullptr;
-    if (sqlite3_prepare_v2(m_db, sql, -1, &stmt, nullptr) != SQLITE_OK) return nullptr;
+    sqlite::Statement stmt(m_db.get(), sql);
+    if (!stmt) return nullptr;
     sqlite3_bind_text(stmt, 1, guid.c_str(), -1, SQLITE_STATIC);
     int id = 0;
     if (sqlite3_step(stmt) == SQLITE_ROW) {
         id = sqlite3_column_int(stmt, 0);
     }
-    sqlite3_finalize(stmt);
     return id ? LoadElement(id) : nullptr;
 }
 
@@ -564,8 +535,8 @@ std::shared_ptr<Diagram> SqliteStorageEngine::LoadDiagram(int diagram_id) {
     const char* sql = "SELECT Diagram_ID, Package_ID, ParentID, Diagram_Type, Name, "
                       "Version, Author, Notes, Stereotype, cx, cy, Scale, ea_guid "
                       "FROM t_diagram WHERE Diagram_ID = ?;";
-    sqlite3_stmt* stmt = nullptr;
-    if (sqlite3_prepare_v2(m_db, sql, -1, &stmt, nullptr) != SQLITE_OK) return nullptr;
+    sqlite::Statement stmt(m_db.get(), sql);
+    if (!stmt) return nullptr;
     sqlite3_bind_int(stmt, 1, diagram_id);
 
     std::shared_ptr<Diagram> diag = nullptr;
@@ -598,7 +569,6 @@ std::shared_ptr<Diagram> SqliteStorageEngine::LoadDiagram(int diagram_id) {
 
         m_diagram_cache[diagram_id] = diag;
     }
-    sqlite3_finalize(stmt);
 
     if (diag) {
         LoadDiagramDetails(*diag);
@@ -608,14 +578,13 @@ std::shared_ptr<Diagram> SqliteStorageEngine::LoadDiagram(int diagram_id) {
 
 std::shared_ptr<Diagram> SqliteStorageEngine::LoadDiagramByGuid(const Guid& guid) {
     const char* sql = "SELECT Diagram_ID FROM t_diagram WHERE ea_guid = ?;";
-    sqlite3_stmt* stmt = nullptr;
-    if (sqlite3_prepare_v2(m_db, sql, -1, &stmt, nullptr) != SQLITE_OK) return nullptr;
+    sqlite::Statement stmt(m_db.get(), sql);
+    if (!stmt) return nullptr;
     sqlite3_bind_text(stmt, 1, guid.c_str(), -1, SQLITE_STATIC);
     int id = 0;
     if (sqlite3_step(stmt) == SQLITE_ROW) {
         id = sqlite3_column_int(stmt, 0);
     }
-    sqlite3_finalize(stmt);
     return id ? LoadDiagram(id) : nullptr;
 }
 
@@ -624,8 +593,8 @@ std::shared_ptr<Connector> SqliteStorageEngine::LoadConnector(int connector_id) 
     if (it != m_connector_cache.end()) return it->second;
 
     const std::string sql = std::string("SELECT ") + kConnectorColumns + " FROM t_connector WHERE Connector_ID = ?;";
-    sqlite3_stmt* stmt = nullptr;
-    if (sqlite3_prepare_v2(m_db, sql.c_str(), -1, &stmt, nullptr) != SQLITE_OK) return nullptr;
+    sqlite::Statement stmt(m_db.get(), sql.c_str());
+    if (!stmt) return nullptr;
     sqlite3_bind_int(stmt, 1, connector_id);
 
     std::shared_ptr<Connector> conn = nullptr;
@@ -633,20 +602,18 @@ std::shared_ptr<Connector> SqliteStorageEngine::LoadConnector(int connector_id) 
         conn = connector_from_row(stmt);
         m_connector_cache[connector_id] = conn;
     }
-    sqlite3_finalize(stmt);
     return conn;
 }
 
 std::shared_ptr<Connector> SqliteStorageEngine::LoadConnectorByGuid(const Guid& guid) {
     const char* sql = "SELECT Connector_ID FROM t_connector WHERE ea_guid = ?;";
-    sqlite3_stmt* stmt = nullptr;
-    if (sqlite3_prepare_v2(m_db, sql, -1, &stmt, nullptr) != SQLITE_OK) return nullptr;
+    sqlite::Statement stmt(m_db.get(), sql);
+    if (!stmt) return nullptr;
     sqlite3_bind_text(stmt, 1, guid.c_str(), -1, SQLITE_STATIC);
     int id = 0;
     if (sqlite3_step(stmt) == SQLITE_ROW) {
         id = sqlite3_column_int(stmt, 0);
     }
-    sqlite3_finalize(stmt);
     return id ? LoadConnector(id) : nullptr;
 }
 
@@ -658,16 +625,14 @@ bool SqliteStorageEngine::SavePackage(Package& pkg) {
                       "ON CONFLICT(Package_ID) DO UPDATE SET "
                       "Parent_ID=excluded.Parent_ID, Name=excluded.Name, Notes=excluded.Notes, "
                       "Version=excluded.Version, UMLVersion=excluded.UMLVersion;";
-    sqlite3_stmt* stmt = nullptr;
-    if (sqlite3_prepare_v2(m_db, sql, -1, &stmt, nullptr) != SQLITE_OK) return false;
+    sqlite::Statement stmt(m_db.get(), sql);
+    if (!stmt) return false;
 
     if (pkg.GetPackageID() == 0) {
-        sqlite3_stmt* id_stmt = nullptr;
-        if (sqlite3_prepare_v2(m_db, "SELECT COALESCE(MAX(Package_ID), 0) + 1 FROM t_package;", -1, &id_stmt, nullptr) == SQLITE_OK) {
+        if (sqlite::Statement id_stmt(m_db.get(), "SELECT COALESCE(MAX(Package_ID), 0) + 1 FROM t_package;"); id_stmt) {
             if (sqlite3_step(id_stmt) == SQLITE_ROW) {
                 pkg.SetPackageID(sqlite3_column_int(id_stmt, 0));
             }
-            sqlite3_finalize(id_stmt);
         }
     }
 
@@ -680,19 +645,16 @@ bool SqliteStorageEngine::SavePackage(Package& pkg) {
     sqlite3_bind_text(stmt, 7, pkg.GetUMLVersion().c_str(), -1, SQLITE_STATIC);
 
     bool ok = (sqlite3_step(stmt) == SQLITE_DONE);
-    sqlite3_finalize(stmt);
     return ok;
 }
 
 bool SqliteStorageEngine::SaveElement(Element& elem) {
     if (!m_db) return false;
     if (elem.GetElementID() == 0) {
-        sqlite3_stmt* id_stmt = nullptr;
-        if (sqlite3_prepare_v2(m_db, "SELECT COALESCE(MAX(Object_ID), 0) + 1 FROM t_object;", -1, &id_stmt, nullptr) == SQLITE_OK) {
+        if (sqlite::Statement id_stmt(m_db.get(), "SELECT COALESCE(MAX(Object_ID), 0) + 1 FROM t_object;"); id_stmt) {
             if (sqlite3_step(id_stmt) == SQLITE_ROW) {
                 elem.SetElementID(sqlite3_column_int(id_stmt, 0));
             }
-            sqlite3_finalize(id_stmt);
         }
     }
 
@@ -708,8 +670,8 @@ bool SqliteStorageEngine::SaveElement(Element& elem) {
                       "Complexity=excluded.Complexity, GenType=excluded.GenType, GenFile=excluded.GenFile, "
                       "Classifier=excluded.Classifier, Abstract=excluded.Abstract;";
 
-    sqlite3_stmt* stmt = nullptr;
-    if (sqlite3_prepare_v2(m_db, sql, -1, &stmt, nullptr) != SQLITE_OK) return false;
+    sqlite::Statement stmt(m_db.get(), sql);
+    if (!stmt) return false;
 
     sqlite3_bind_int(stmt, 1, elem.GetElementID());
     sqlite3_bind_int(stmt, 2, elem.GetPackageID());
@@ -732,7 +694,6 @@ bool SqliteStorageEngine::SaveElement(Element& elem) {
     sqlite3_bind_text(stmt, 18, elem.GetAlias().c_str(), -1, SQLITE_STATIC);
 
     bool ok = (sqlite3_step(stmt) == SQLITE_DONE);
-    sqlite3_finalize(stmt);
     return ok && SaveFeatures(elem);
 }
 
@@ -753,23 +714,21 @@ std::vector<int> stale_ids(sqlite3* db, const char* table, const char* idColumn,
                            const std::unordered_set<int>& kept) {
     std::vector<int> out;
     const std::string sql = std::string("SELECT ") + idColumn + " FROM " + table + " WHERE Object_ID = ?;";
-    sqlite3_stmt* stmt = nullptr;
-    if (sqlite3_prepare_v2(db, sql.c_str(), -1, &stmt, nullptr) != SQLITE_OK) return out;
+    sqlite::Statement stmt(db, sql.c_str());
+    if (!stmt) return out;
     sqlite3_bind_int(stmt, 1, ownerId);
     while (sqlite3_step(stmt) == SQLITE_ROW) {
         const int id = sqlite3_column_int(stmt, 0);
         if (!kept.count(id)) out.push_back(id);
     }
-    sqlite3_finalize(stmt);
     return out;
 }
 
 bool run_with_id(sqlite3* db, const char* sql, int id) {
-    sqlite3_stmt* stmt = nullptr;
-    if (sqlite3_prepare_v2(db, sql, -1, &stmt, nullptr) != SQLITE_OK) return false;
+    sqlite::Statement stmt(db, sql);
+    if (!stmt) return false;
     sqlite3_bind_int(stmt, 1, id);
     const bool ok = sqlite3_step(stmt) == SQLITE_DONE;
-    sqlite3_finalize(stmt);
     return ok;
 }
 
@@ -782,8 +741,8 @@ bool SqliteStorageEngine::SaveAttributes(Element& elem) {
                       "Scope=excluded.Scope, Type=excluded.Type, [Default]=excluded.[Default], Notes=excluded.Notes, "
                       "Pos=excluded.Pos, IsStatic=excluded.IsStatic, Const=excluded.Const, "
                       "LowerBound=excluded.LowerBound, UpperBound=excluded.UpperBound;";
-    sqlite3_stmt* stmt = nullptr;
-    if (sqlite3_prepare_v2(m_db, sql, -1, &stmt, nullptr) != SQLITE_OK) return false;
+    sqlite::Statement stmt(m_db.get(), sql);
+    if (!stmt) return false;
     std::unordered_set<int> kept;
     kept.reserve(elem.GetAttributes().size());
     int pos = 0;
@@ -810,16 +769,15 @@ bool SqliteStorageEngine::SaveAttributes(Element& elem) {
         sqlite3_bind_text(stmt, 12, attr->GetLowerBound().c_str(), -1, SQLITE_STATIC);
         sqlite3_bind_text(stmt, 13, attr->GetUpperBound().c_str(), -1, SQLITE_STATIC);
         if (sqlite3_step(stmt) != SQLITE_DONE) { ok = false; break; }
-        if (attr->GetAttributeID() <= 0) attr->SetAttributeID(static_cast<int>(sqlite3_last_insert_rowid(m_db)));
+        if (attr->GetAttributeID() <= 0) attr->SetAttributeID(static_cast<int>(sqlite3_last_insert_rowid(m_db.get())));
         kept.insert(attr->GetAttributeID());
     }
-    sqlite3_finalize(stmt);
     if (!ok) return false;
-    for (int id : stale_ids(m_db, "t_attribute", "ID", elem.GetElementID(), kept)) {
-        if (!run_with_id(m_db, "DELETE FROM t_attributetag WHERE ElementID = ?;", id) ||
-            !run_with_id(m_db, "DELETE FROM t_attributeconstraints WHERE Object_ID = (SELECT Object_ID FROM "
+    for (int id : stale_ids(m_db.get(), "t_attribute", "ID", elem.GetElementID(), kept)) {
+        if (!run_with_id(m_db.get(), "DELETE FROM t_attributetag WHERE ElementID = ?;", id) ||
+            !run_with_id(m_db.get(), "DELETE FROM t_attributeconstraints WHERE Object_ID = (SELECT Object_ID FROM "
                                "t_attribute WHERE ID = ?1) AND AttName = (SELECT Name FROM t_attribute WHERE ID = ?1);", id) ||
-            !run_with_id(m_db, "DELETE FROM t_attribute WHERE ID = ?;", id)) return false;
+            !run_with_id(m_db.get(), "DELETE FROM t_attribute WHERE ID = ?;", id)) return false;
     }
     return true;
 }
@@ -833,13 +791,9 @@ bool SqliteStorageEngine::SaveOperations(Element& elem) {
                       "IsStatic=excluded.IsStatic, Abstract=excluded.Abstract, Const=excluded.Const;";
     const char* param_sql = "INSERT INTO t_operationparams (OperationID, Name, Type, [Default], Kind, Pos, ea_guid) "
                             "VALUES (?, ?, ?, ?, ?, ?, ?);";
-    sqlite3_stmt* stmt = nullptr;
-    sqlite3_stmt* param = nullptr;
-    if (sqlite3_prepare_v2(m_db, sql, -1, &stmt, nullptr) != SQLITE_OK) return false;
-    if (sqlite3_prepare_v2(m_db, param_sql, -1, &param, nullptr) != SQLITE_OK) {
-        sqlite3_finalize(stmt);
-        return false;
-    }
+    sqlite::Statement stmt(m_db.get(), sql);
+    sqlite::Statement param(m_db.get(), param_sql);
+    if (!stmt || !param) return false;
     std::unordered_set<int> kept;
     kept.reserve(elem.GetMethods().size());
     int pos = 0;
@@ -864,11 +818,11 @@ bool SqliteStorageEngine::SaveOperations(Element& elem) {
         sqlite3_bind_text(stmt, 10, meth->IsAbstract() ? "1" : "0", -1, SQLITE_STATIC);
         sqlite3_bind_int(stmt, 11, meth->IsConst() ? 1 : 0);
         if (sqlite3_step(stmt) != SQLITE_DONE) { ok = false; break; }
-        if (meth->GetMethodID() <= 0) meth->SetMethodID(static_cast<int>(sqlite3_last_insert_rowid(m_db)));
+        if (meth->GetMethodID() <= 0) meth->SetMethodID(static_cast<int>(sqlite3_last_insert_rowid(m_db.get())));
         kept.insert(meth->GetMethodID());
 
         // Parameters: the list is small and ordered, rewrite it
-        if (!run_with_id(m_db, "DELETE FROM t_operationparams WHERE OperationID = ?;", meth->GetMethodID())) {
+        if (!run_with_id(m_db.get(), "DELETE FROM t_operationparams WHERE OperationID = ?;", meth->GetMethodID())) {
             ok = false;
             break;
         }
@@ -887,16 +841,14 @@ bool SqliteStorageEngine::SaveOperations(Element& elem) {
         }
         if (!ok) break;
     }
-    sqlite3_finalize(stmt);
-    sqlite3_finalize(param);
     if (!ok) return false;
-    for (int id : stale_ids(m_db, "t_operation", "OperationID", elem.GetElementID(), kept)) {
+    for (int id : stale_ids(m_db.get(), "t_operation", "OperationID", elem.GetElementID(), kept)) {
         for (const char* del : {"DELETE FROM t_operationparams WHERE OperationID = ?;",
                                 "DELETE FROM t_operationtag WHERE ElementID = ?;",
                                 "DELETE FROM t_operationpres WHERE OperationID = ?;",
                                 "DELETE FROM t_operationposts WHERE OperationID = ?;",
                                 "DELETE FROM t_operation WHERE OperationID = ?;"}) {
-            if (!run_with_id(m_db, del, id)) return false;
+            if (!run_with_id(m_db.get(), del, id)) return false;
         }
     }
     return true;
@@ -905,12 +857,10 @@ bool SqliteStorageEngine::SaveOperations(Element& elem) {
 bool SqliteStorageEngine::SaveConnector(Connector& conn) {
     if (!m_db) return false;
     if (conn.GetConnectorID() == 0) {
-        sqlite3_stmt* id_stmt = nullptr;
-        if (sqlite3_prepare_v2(m_db, "SELECT COALESCE(MAX(Connector_ID), 0) + 1 FROM t_connector;", -1, &id_stmt, nullptr) == SQLITE_OK) {
+        if (sqlite::Statement id_stmt(m_db.get(), "SELECT COALESCE(MAX(Connector_ID), 0) + 1 FROM t_connector;"); id_stmt) {
             if (sqlite3_step(id_stmt) == SQLITE_ROW) {
                 conn.SetConnectorID(sqlite3_column_int(id_stmt, 0));
             }
-            sqlite3_finalize(id_stmt);
         }
     }
     if (conn.GetConnectorGUID().empty()) {
@@ -932,8 +882,8 @@ bool SqliteStorageEngine::SaveConnector(Connector& conn) {
                       "PDATA1=excluded.PDATA1, PDATA2=excluded.PDATA2, PDATA3=excluded.PDATA3, "
                       "PDATA4=excluded.PDATA4, PDATA5=excluded.PDATA5;";
 
-    sqlite3_stmt* stmt = nullptr;
-    if (sqlite3_prepare_v2(m_db, sql, -1, &stmt, nullptr) != SQLITE_OK) return false;
+    sqlite::Statement stmt(m_db.get(), sql);
+    if (!stmt) return false;
 
     sqlite3_bind_int(stmt, 1, conn.GetConnectorID());
     sqlite3_bind_text(stmt, 2, conn.GetName().c_str(), -1, SQLITE_STATIC);
@@ -960,19 +910,16 @@ bool SqliteStorageEngine::SaveConnector(Connector& conn) {
     }
 
     bool ok = (sqlite3_step(stmt) == SQLITE_DONE);
-    sqlite3_finalize(stmt);
     return ok;
 }
 
 bool SqliteStorageEngine::SaveDiagram(Diagram& diag) {
     if (!m_db) return false;
     if (diag.GetDiagramID() == 0) {
-        sqlite3_stmt* id_stmt = nullptr;
-        if (sqlite3_prepare_v2(m_db, "SELECT COALESCE(MAX(Diagram_ID), 0) + 1 FROM t_diagram;", -1, &id_stmt, nullptr) == SQLITE_OK) {
+        if (sqlite::Statement id_stmt(m_db.get(), "SELECT COALESCE(MAX(Diagram_ID), 0) + 1 FROM t_diagram;"); id_stmt) {
             if (sqlite3_step(id_stmt) == SQLITE_ROW) {
                 diag.SetDiagramID(sqlite3_column_int(id_stmt, 0));
             }
-            sqlite3_finalize(id_stmt);
         }
     }
 
@@ -986,8 +933,8 @@ bool SqliteStorageEngine::SaveDiagram(Diagram& diag) {
                       "Notes=excluded.Notes, Stereotype=excluded.Stereotype, cx=excluded.cx, cy=excluded.cy, "
                       "Scale=excluded.Scale;";
 
-    sqlite3_stmt* stmt = nullptr;
-    if (sqlite3_prepare_v2(m_db, sql, -1, &stmt, nullptr) != SQLITE_OK) return false;
+    sqlite::Statement stmt(m_db.get(), sql);
+    if (!stmt) return false;
 
     sqlite3_bind_int(stmt, 1, diag.GetDiagramID());
     sqlite3_bind_int(stmt, 2, diag.GetPackageID());
@@ -1004,7 +951,6 @@ bool SqliteStorageEngine::SaveDiagram(Diagram& diag) {
     sqlite3_bind_text(stmt, 13, diag.GetDiagramGUID().c_str(), -1, SQLITE_STATIC);
 
     bool ok = (sqlite3_step(stmt) == SQLITE_DONE);
-    sqlite3_finalize(stmt);
 
     if (ok) {
         for (size_t i = 0; i < diag.GetDiagramObjects().size(); ++i) {
@@ -1026,23 +972,22 @@ bool SqliteStorageEngine::SaveDiagramObject(int diagramId, const DiagramObject& 
     if (!m_db) return false;
 
     const char* check_sql = "SELECT count(*) FROM t_diagramobjects WHERE Diagram_ID = ? AND Object_ID = ?;";
-    sqlite3_stmt* check_stmt = nullptr;
     int count = 0;
-    if (sqlite3_prepare_v2(m_db, check_sql, -1, &check_stmt, nullptr) == SQLITE_OK) {
+    if (sqlite::Statement check_stmt(m_db.get(), check_sql); check_stmt) {
         sqlite3_bind_int(check_stmt, 1, diagramId);
         sqlite3_bind_int(check_stmt, 2, obj.GetElementID());
         if (sqlite3_step(check_stmt) == SQLITE_ROW) {
             count = sqlite3_column_int(check_stmt, 0);
         }
-        sqlite3_finalize(check_stmt);
     }
 
-    sqlite3_stmt* stmt = nullptr;
+    sqlite::Statement stmt;
     if (count > 0) {
         const char* update_sql = "UPDATE t_diagramobjects SET "
                                  "RectLeft = ?, RectTop = ?, RectRight = ?, RectBottom = ?, Sequence = ? "
                                  "WHERE Diagram_ID = ? AND Object_ID = ?;";
-        if (sqlite3_prepare_v2(m_db, update_sql, -1, &stmt, nullptr) != SQLITE_OK) return false;
+        stmt = sqlite::Statement(m_db.get(), update_sql);
+        if (!stmt) return false;
         sqlite3_bind_int(stmt, 1, obj.GetLeft());
         sqlite3_bind_int(stmt, 2, obj.GetTop());
         sqlite3_bind_int(stmt, 3, obj.GetRight());
@@ -1053,7 +998,8 @@ bool SqliteStorageEngine::SaveDiagramObject(int diagramId, const DiagramObject& 
     } else {
         const char* insert_sql = "INSERT INTO t_diagramobjects (Diagram_ID, Object_ID, RectLeft, RectTop, RectRight, RectBottom, Sequence) "
                                  "VALUES (?, ?, ?, ?, ?, ?, ?);";
-        if (sqlite3_prepare_v2(m_db, insert_sql, -1, &stmt, nullptr) != SQLITE_OK) return false;
+        stmt = sqlite::Statement(m_db.get(), insert_sql);
+        if (!stmt) return false;
         sqlite3_bind_int(stmt, 1, diagramId);
         sqlite3_bind_int(stmt, 2, obj.GetElementID());
         sqlite3_bind_int(stmt, 3, obj.GetLeft());
@@ -1064,7 +1010,6 @@ bool SqliteStorageEngine::SaveDiagramObject(int diagramId, const DiagramObject& 
     }
 
     bool ok = (sqlite3_step(stmt) == SQLITE_DONE);
-    sqlite3_finalize(stmt);
     return ok;
 }
 
@@ -1073,8 +1018,8 @@ bool SqliteStorageEngine::SaveDiagramLink(const DiagramLink& link) {
 
     const char* update_sql = "UPDATE t_diagramlinks SET Geometry = ?, Style = ?, Hidden = ?, Path = ? "
                              "WHERE DiagramID = ? AND ConnectorID = ?;";
-    sqlite3_stmt* stmt = nullptr;
-    if (sqlite3_prepare_v2(m_db, update_sql, -1, &stmt, nullptr) != SQLITE_OK) return false;
+    sqlite::Statement stmt(m_db.get(), update_sql);
+    if (!stmt) return false;
     sqlite3_bind_text(stmt, 1, link.GetGeometry().c_str(), -1, SQLITE_TRANSIENT);
     sqlite3_bind_text(stmt, 2, link.GetStyle().c_str(), -1, SQLITE_TRANSIENT);
     sqlite3_bind_int(stmt, 3, link.IsHidden() ? 1 : 0);
@@ -1082,13 +1027,13 @@ bool SqliteStorageEngine::SaveDiagramLink(const DiagramLink& link) {
     sqlite3_bind_int(stmt, 5, link.GetDiagramID());
     sqlite3_bind_int(stmt, 6, link.GetConnectorID());
     bool ok = (sqlite3_step(stmt) == SQLITE_DONE);
-    sqlite3_finalize(stmt);
     if (!ok) return false;
-    if (sqlite3_changes(m_db) > 0) return true;
+    if (sqlite3_changes(m_db.get()) > 0) return true;
 
     const char* insert_sql = "INSERT INTO t_diagramlinks (DiagramID, ConnectorID, Geometry, Style, Hidden, Path) "
                              "VALUES (?, ?, ?, ?, ?, ?);";
-    if (sqlite3_prepare_v2(m_db, insert_sql, -1, &stmt, nullptr) != SQLITE_OK) return false;
+    stmt = sqlite::Statement(m_db.get(), insert_sql);
+    if (!stmt) return false;
     sqlite3_bind_int(stmt, 1, link.GetDiagramID());
     sqlite3_bind_int(stmt, 2, link.GetConnectorID());
     sqlite3_bind_text(stmt, 3, link.GetGeometry().c_str(), -1, SQLITE_TRANSIENT);
@@ -1096,31 +1041,28 @@ bool SqliteStorageEngine::SaveDiagramLink(const DiagramLink& link) {
     sqlite3_bind_int(stmt, 5, link.IsHidden() ? 1 : 0);
     sqlite3_bind_text(stmt, 6, link.GetPath().c_str(), -1, SQLITE_TRANSIENT);
     ok = (sqlite3_step(stmt) == SQLITE_DONE);
-    sqlite3_finalize(stmt);
     return ok;
 }
 
 bool SqliteStorageEngine::DeleteDiagramObject(int diagramId, int elementId) {
     if (!m_db) return false;
     const char* sql = "DELETE FROM t_diagramobjects WHERE Diagram_ID = ? AND Object_ID = ?;";
-    sqlite3_stmt* stmt = nullptr;
-    if (sqlite3_prepare_v2(m_db, sql, -1, &stmt, nullptr) != SQLITE_OK) return false;
+    sqlite::Statement stmt(m_db.get(), sql);
+    if (!stmt) return false;
     sqlite3_bind_int(stmt, 1, diagramId);
     sqlite3_bind_int(stmt, 2, elementId);
     bool ok = (sqlite3_step(stmt) == SQLITE_DONE);
-    sqlite3_finalize(stmt);
     return ok;
 }
 
 bool SqliteStorageEngine::DeleteDiagramLink(int diagramId, int connectorId) {
     if (!m_db) return false;
     const char* sql = "DELETE FROM t_diagramlinks WHERE DiagramID = ? AND ConnectorID = ?;";
-    sqlite3_stmt* stmt = nullptr;
-    if (sqlite3_prepare_v2(m_db, sql, -1, &stmt, nullptr) != SQLITE_OK) return false;
+    sqlite::Statement stmt(m_db.get(), sql);
+    if (!stmt) return false;
     sqlite3_bind_int(stmt, 1, diagramId);
     sqlite3_bind_int(stmt, 2, connectorId);
     bool ok = (sqlite3_step(stmt) == SQLITE_DONE);
-    sqlite3_finalize(stmt);
     return ok;
 }
 
@@ -1128,11 +1070,10 @@ namespace {
 // Runs each statement with `id` bound to its single parameter; stops at the first failure.
 bool delete_rows_by_id(sqlite3* db, std::initializer_list<const char*> statements, int id) {
     for (const char* sql : statements) {
-        sqlite3_stmt* stmt = nullptr;
-        if (sqlite3_prepare_v2(db, sql, -1, &stmt, nullptr) != SQLITE_OK) return false;
+        sqlite::Statement stmt(db, sql);
+        if (!stmt) return false;
         sqlite3_bind_int(stmt, 1, id);
         bool ok = (sqlite3_step(stmt) == SQLITE_DONE);
-        sqlite3_finalize(stmt);
         if (!ok) return false;
     }
     return true;
@@ -1142,7 +1083,7 @@ bool delete_rows_by_id(sqlite3* db, std::initializer_list<const char*> statement
 bool SqliteStorageEngine::DeleteElement(int elementId) {
     if (!m_db) return false;
     m_element_cache.erase(elementId);
-    return delete_rows_by_id(m_db, {
+    return delete_rows_by_id(m_db.get(), {
         "DELETE FROM t_operationparams WHERE OperationID IN (SELECT OperationID FROM t_operation WHERE Object_ID = ?);",
         "DELETE FROM t_operation WHERE Object_ID = ?;",
         "DELETE FROM t_attribute WHERE Object_ID = ?;",
@@ -1154,7 +1095,7 @@ bool SqliteStorageEngine::DeleteElement(int elementId) {
 bool SqliteStorageEngine::DeleteConnector(int connectorId) {
     if (!m_db) return false;
     m_connector_cache.erase(connectorId);
-    return delete_rows_by_id(m_db, {
+    return delete_rows_by_id(m_db.get(), {
         "DELETE FROM t_diagramlinks WHERE ConnectorID = ?;",
         "DELETE FROM t_connector WHERE Connector_ID = ?;",
     }, connectorId);
@@ -1163,9 +1104,9 @@ bool SqliteStorageEngine::DeleteConnector(int connectorId) {
 std::string SqliteStorageEngine::SQLQuery(const std::string& sql) {
     if (!m_db) return "<EADATA></EADATA>";
 
-    sqlite3_stmt* stmt = nullptr;
-    if (sqlite3_prepare_v2(m_db, sql.c_str(), -1, &stmt, nullptr) != SQLITE_OK) {
-        return "<EADATA><Error>" + utils::escape_xml(sqlite3_errmsg(m_db)) + "</Error></EADATA>";
+    sqlite::Statement stmt(m_db.get(), sql.c_str());
+    if (!stmt) {
+        return "<EADATA><Error>" + utils::escape_xml(sqlite3_errmsg(m_db.get())) + "</Error></EADATA>";
     }
 
     std::ostringstream xml;
@@ -1184,14 +1125,13 @@ std::string SqliteStorageEngine::SQLQuery(const std::string& sql) {
     }
     xml << "    </Data>\n  </Dataset_0>\n</EADATA>\n";
 
-    sqlite3_finalize(stmt);
     return xml.str();
 }
 
 bool SqliteStorageEngine::Execute(const std::string& sql) {
     if (!m_db) return false;
     char* err_msg = nullptr;
-    int rc = sqlite3_exec(m_db, sql.c_str(), nullptr, nullptr, &err_msg);
+    int rc = sqlite3_exec(m_db.get(), sql.c_str(), nullptr, nullptr, &err_msg);
     if (rc != SQLITE_OK) {
         if (err_msg) {
             std::cerr << "onlyArchitect SQLite Execute Error: " << err_msg << std::endl;

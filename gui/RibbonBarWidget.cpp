@@ -1,4 +1,6 @@
 #include "RibbonBarWidget.hpp"
+#include <QMenu>
+#include <QActionGroup>
 #include "DarkTheme.hpp"
 #include "M3Icons.hpp"
 #include <QFrame>
@@ -185,9 +187,26 @@ void RibbonBarWidget::setupUi() {
 
     auto addIconLabel = [&](const QString& symbol, const QColor& tint) {
         auto icon = new QLabel(headerWidget);
-        icon->setPixmap(M3Icons::icon(symbol, tint).pixmap(M3Icons::SmallSize, M3Icons::SmallSize));
+        M3Icons::setLabelIcon(icon, symbol, M3Icons::SmallSize, tint);
         headerLayout->addWidget(icon);
     };
+    // Light / dark / system: quick toggle on click, the three modes in its menu (Ctrl+Shift+T)
+    buildThemeMenu();
+    m_themeButton = new QToolButton(headerWidget);
+    m_themeButton->setObjectName("ThemeToggle");
+    m_themeButton->setAutoRaise(true);
+    m_themeButton->setIconSize(QSize(M3Icons::SmallSize, M3Icons::SmallSize));
+    m_themeButton->setMenu(m_themeMenu);
+    m_themeButton->setPopupMode(QToolButton::MenuButtonPopup);
+    ea::gui::setThemedStyleSheet(m_themeButton,
+        "QToolButton { background: transparent; border: none; border-radius: 12px; padding: 2px 4px; }"
+        "QToolButton:hover { background-color: @surfaceHigh; }"
+        "QToolButton::menu-button { border: none; width: 12px; }");
+    connect(m_themeButton, &QToolButton::clicked, this, [this]() { emit themeToggleRequested(); });
+    headerLayout->addWidget(m_themeButton);
+    connect(&ThemeManager::instance(), &ThemeManager::themeChanged, this, [this]() { syncThemeControls(); });
+    syncThemeControls();
+
     addIconLabel("person", m3().primary);
     m_userLabel = new QLabel("Local", headerWidget);
     ea::gui::setThemedStyleSheet(m_userLabel, "color: @onSurfaceVariant; font-size: 11px; font-weight: 500; padding-right: 4px;");
@@ -224,6 +243,34 @@ void RibbonBarWidget::setCurrentTab(int index) {
     m_ribbonStack->setCurrentIndex(index);
     if (m_ribbonTabBar->currentIndex() != index) {
         m_ribbonTabBar->setCurrentIndex(index);
+    }
+}
+
+void RibbonBarWidget::buildThemeMenu() {
+    m_themeMenu = new QMenu(this);
+    auto* group = new QActionGroup(m_themeMenu);
+    group->setExclusive(true);
+    const std::pair<ThemeMode, const char*> modes[] = {
+        {ThemeMode::Light, "light_mode"}, {ThemeMode::Dark, "dark_mode"}, {ThemeMode::System, "contrast"}};
+    for (const auto& [mode, symbol] : modes) {
+        auto* action = m_themeMenu->addAction(M3Icons::icon(symbol), ThemeManager::modeLabel(mode));
+        action->setCheckable(true);
+        action->setData(static_cast<int>(mode));
+        group->addAction(action);
+        const ThemeMode m = mode;
+        connect(action, &QAction::triggered, this, [this, m]() { emit themeModeRequested(m); });
+    }
+}
+
+void RibbonBarWidget::syncThemeControls() {
+    const auto& theme = ThemeManager::instance();
+    if (m_themeMenu) {
+        for (auto* action : m_themeMenu->actions()) action->setChecked(action->data().toInt() == static_cast<int>(theme.mode()));
+    }
+    if (m_themeButton) {
+        const bool light = theme.isLight();
+        m_themeButton->setIcon(M3Icons::icon(light ? "dark_mode" : "light_mode"));
+        m_themeButton->setToolTip(light ? tr("Cambiar a modo oscuro (Ctrl+Shift+T)") : tr("Cambiar a modo claro (Ctrl+Shift+T)"));
     }
 }
 
@@ -411,6 +458,7 @@ QWidget* RibbonBarWidget::createSettingsTab() {
 
     auto grpLook = new RibbonGroupWidget("Apariencia", tabWidget);
     grpLook->addLargeButton("Color / Tema", "palette", [this]() { emit visualStyleClicked(); });
+    grpLook->addDropdownButton("Modo claro / oscuro", "contrast", m_themeMenu);
     grpLook->addLargeButton("Pantalla Completa", "fullscreen", [this]() { emit fullScreenClicked(); });
     tabLayout->addWidget(grpLook);
 

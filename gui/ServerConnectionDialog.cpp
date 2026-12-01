@@ -133,7 +133,7 @@ ServerConnectionDialog::ServerConnectionDialog(const QString& currentFilePath,
 
     auto* btnHost = new QPushButton("Iniciar Servidor y Conectar", hostPage);
     M3Icons::decorate(btnHost, "dns");
-    setThemedStyleSheet(btnHost, "QPushButton { background-color: @success; color: white; font-weight: bold; padding: 7px 16px; border-radius: 6px; }");
+    setThemedStyleSheet(btnHost, "QPushButton { background-color: @success; color: @onPrimary; font-weight: bold; padding: 7px 16px; border-radius: 6px; }");
     connect(btnHost, &QPushButton::clicked, this, [this]() {
         QSettings s;
         s.setValue("teamSync/lastPort", m_hostPortSpin->value());

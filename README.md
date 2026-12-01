@@ -59,6 +59,7 @@ Haz clic en el botón de tu sistema operativo para descargar directamente la úl
   * Migración automática de repositorios legados MS Access (`.eapx` / `.eap`) a `.qea` mediante `mdbtools` (ya incluido dentro de los instaladores oficiales de Windows, macOS y Linux; si compilas desde fuente usa `sudo apt install mdbtools` o `brew install mdbtools`).
   * Importación y exportación **XMI 2.1 / 2.5.1** con preservación de GUIDs, estereotipos y protecciones anti-XXE / XML-DoS.
 * **Editor Gráfico Interactivo (Material Design 3 / Nord):**
+  * **Modo claro y oscuro:** oscuro *Nord* o claro *Gemini* (Material 3, contrastes WCAG AA), o *Sistema* para seguir el sistema operativo en vivo. Se cambia con el botón ☀/☾ de la barra superior, su menú, *Ajustes → Modo claro / oscuro* o **Ctrl+Shift+T**, sin reiniciar: la paleta, los iconos, el lienzo, los símbolos UML, el resaltado de código y los post-its cambian al instante. La elección se guarda (`appearance/themeMode`) y es compatible con el color de acento personalizado (*Color / Tema*).
   * Lienzo `QGraphicsScene` con zoom (10 % – 400 %), ajuste a rejilla, 8 asas de redimensión, selección por marco, arrastrar desde el explorador/toolbox y **Undo/Redo** completo por diagrama.
   * Validador semántico UML (reglas de conexión, multiplicidades y detección de ciclos de herencia).
 * **Colaboración Multijugador en Tiempo Real (LAN / VPN — Tailscale, ZeroTier, red local):**
@@ -157,6 +158,7 @@ ctest --test-dir build --output-on-failure
 # Renderizar diagramas a SVG o PNG
 ./build/onlyarchitect render mi_proyecto.qea --diagram 1 --out diagrama.svg
 ./build/onlyarchitect render mi_proyecto.qea --diagram 1 --out diagrama.png
+./build/onlyarchitect render mi_proyecto.qea --diagram 1 --out diagrama.svg --theme light   # fondo blanco, ideal para imprimir
 
 # Exportar a PlantUML, JSON o Documentación Markdown completa
 ./build/onlyarchitect export mi_proyecto.qea --diagram 1 --format plantuml --out diagrama.puml

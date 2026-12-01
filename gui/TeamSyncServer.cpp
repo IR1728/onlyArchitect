@@ -4,7 +4,7 @@
 #include <QFileInfo>
 #include <QHostAddress>
 #include <QSaveFile>
-#include <sqlite3.h>
+#include "ea/repository/SqliteHandle.hpp"
 #include <algorithm>
 #include <cstring>
 
@@ -128,34 +128,31 @@ bool TeamSyncServer::validateQeaSnapshot(const std::vector<uint8_t>& rawBytes, Q
     }
 
     bool valid = false;
-    sqlite3* db = nullptr;
-    const QByteArray pathUtf8 = tmpPath.toUtf8();
-    if (sqlite3_open_v2(pathUtf8.constData(), &db, SQLITE_OPEN_READONLY, nullptr) == SQLITE_OK && db) {
-        sqlite3_stmt* stmt = nullptr;
-        bool quickOk = false;
-        if (sqlite3_prepare_v2(db, "PRAGMA quick_check(1);", -1, &stmt, nullptr) == SQLITE_OK) {
-            if (sqlite3_step(stmt) == SQLITE_ROW) {
+    {   // the connection closes at the end of this scope, before the temp file is removed
+        const QByteArray pathUtf8 = tmpPath.toUtf8();
+        const ea::sqlite::Database db = ea::sqlite::open_database(pathUtf8.constData(), SQLITE_OPEN_READONLY);
+        if (db) {
+            bool quickOk = false;
+            if (const ea::sqlite::Statement stmt(db.get(), "PRAGMA quick_check(1);");
+                stmt && sqlite3_step(stmt) == SQLITE_ROW) {
                 const auto* txt = reinterpret_cast<const char*>(sqlite3_column_text(stmt, 0));
                 quickOk = (txt && std::strcmp(txt, "ok") == 0);
             }
-            sqlite3_finalize(stmt);
+            bool hasSchema = false;
+            if (quickOk) {
+                const ea::sqlite::Statement stmt(
+                    db.get(), "SELECT 1 FROM sqlite_master WHERE type='table' AND name='t_package' LIMIT 1;");
+                hasSchema = stmt && sqlite3_step(stmt) == SQLITE_ROW;
+            }
+            valid = quickOk && hasSchema;
+            if (!valid) {
+                errOut = !quickOk ? QStringLiteral("Snapshot rechazado: falló PRAGMA quick_check (SQLite dañado).")
+                                  : QStringLiteral("Snapshot rechazado: el archivo SQLite no contiene esquema UML (t_package).");
+            }
+        } else {
+            errOut = QStringLiteral("Snapshot rechazado: SQLite no pudo abrir la base de datos recibida.");
         }
-        bool hasSchema = false;
-        if (quickOk && sqlite3_prepare_v2(
-                           db, "SELECT 1 FROM sqlite_master WHERE type='table' AND name='t_package' LIMIT 1;",
-                           -1, &stmt, nullptr) == SQLITE_OK) {
-            hasSchema = (sqlite3_step(stmt) == SQLITE_ROW);
-            sqlite3_finalize(stmt);
-        }
-        valid = quickOk && hasSchema;
-        if (!valid) {
-            errOut = !quickOk ? QStringLiteral("Snapshot rechazado: falló PRAGMA quick_check (SQLite dañado).")
-                              : QStringLiteral("Snapshot rechazado: el archivo SQLite no contiene esquema UML (t_package).");
-        }
-    } else {
-        errOut = QStringLiteral("Snapshot rechazado: SQLite no pudo abrir la base de datos recibida.");
     }
-    if (db) sqlite3_close(db);
     QFile::remove(tmpPath);
     return valid;
 }

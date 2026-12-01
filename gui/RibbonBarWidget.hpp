@@ -1,5 +1,7 @@
 #pragma once
 
+#include "ThemeManager.hpp"
+
 #include <QWidget>
 #include <QTabBar>
 #include <QToolButton>
@@ -59,6 +61,8 @@ signals:
     void showCalendarClicked();
     void showSqlConsoleClicked();
     void visualStyleClicked();
+    void themeModeRequested(ea::gui::ThemeMode mode);
+    void themeToggleRequested();
     void fullScreenClicked();
     void checkUpdatesClicked();
     void helpClicked();
@@ -124,6 +128,10 @@ private:
     QLabel* m_perspectivesLabel{nullptr};
     QLabel* m_userLabel{nullptr};
     QMenu* m_workspaceMenu{nullptr};
+    QMenu* m_themeMenu{nullptr};
+    QToolButton* m_themeButton{nullptr};
+    void buildThemeMenu();
+    void syncThemeControls(); // icon, tooltip and checked mode follow ThemeManager
 };
 
 } // namespace ea::gui

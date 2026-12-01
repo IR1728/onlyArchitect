@@ -27,12 +27,13 @@ namespace {
 const QStringList kKanbanStatuses = {"Proposed", "Approved", "Implemented", "Validated"};
 const QStringList kKanbanTitles = {"Propuesto", "Aprobado", "Implementado", "Validado"};
 
+// Identity color of a peer (Nord pastels), legible as text on the current surfaces (light: darkened)
 QColor peerAccentColor(const QString& name) {
     static const QColor kPalette[] = {
         QColor("#88C0D0"), QColor("#A3BE8C"), QColor("#EBCB8B"),
         QColor("#D08770"), QColor("#B48EAD"), QColor("#81A1C1")
     };
-    return kPalette[qHash(name) % (sizeof(kPalette) / sizeof(kPalette[0]))];
+    return ensureContrast(kPalette[qHash(name) % (sizeof(kPalette) / sizeof(kPalette[0]))], m3().surfaceContainer);
 }
 
 // Custom delegate that draws a clean M3 horizontal timeline bar for each Gantt task
@@ -169,14 +170,14 @@ void TeamChatWidget::appendChatMessage(const QString& author, const QString& tex
     const QString safeText = text.toHtmlEscaped().replace('\n', "<br/>");
     m_transcript->append(QString("<div style='margin-bottom:6px;'>"
                                  "<span style='color:%1; font-weight:bold;'>%2</span> "
-                                 "<span style='color:#7E8899; font-size:10px;'>%3</span><br/>"
+                                 "<span style='color:%5; font-size:10px;'>%3</span><br/>"
                                  "<span>%4</span></div>")
-                             .arg(accent.name(), safeAuthor, timeStr, safeText));
+                             .arg(accent.name(), safeAuthor, timeStr, safeText, m3().onSurfaceMuted.name()));
 }
 
 void TeamChatWidget::appendSystemNotice(const QString& text) {
-    m_transcript->append(QString("<div style='color:#88C0D0; font-style:italic; font-size:11px; margin:4px 0;'>• %1</div>")
-                             .arg(text.toHtmlEscaped()));
+    m_transcript->append(QString("<div style='color:%2; font-style:italic; font-size:11px; margin:4px 0;'>• %1</div>")
+                             .arg(text.toHtmlEscaped(), m3().primary.name()));
 }
 
 void TeamChatWidget::clearMessages() {

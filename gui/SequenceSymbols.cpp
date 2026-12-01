@@ -9,11 +9,11 @@ namespace sequence_symbols {
 namespace {
 
 QColor bodyColor() { return ea::gui::m3().surfaceContainer; }
-QColor borderColor() { return ea::gui::m3().surfaceHighest; }
+QColor borderColor() { return ea::gui::m3().symbolBorder; }
 QColor accentColor() { return ea::gui::m3().primary; }
 QColor textColor() { return ea::gui::m3().onSurface; }
 QColor lifelineColor() { return ea::gui::m3().onSurfaceMuted; }
-QColor activationColor() { return ea::gui::m3().surfaceHighest; }
+QColor activationColor() { return ea::gui::m3().isLight ? ea::gui::m3().primaryContainer : ea::gui::m3().surfaceHighest; }
 
 QPen borderPen(bool selected, double width = 1.4) {
     return QPen(selected ? accentColor() : borderColor(), selected ? width + 1.0 : width);

@@ -36,6 +36,8 @@ struct M3Icons {
     static void decorate(QAbstractButton* button, const QString& symbol, int size = SmallSize);
     // Label showing only the tinted symbol
     static QLabel* label(const QString& symbol, QWidget* parent, int size = SmallSize, const QColor& color = QColor());
+    // Shows the symbol on an existing label; it is repainted when the theme changes
+    static void setLabelIcon(QLabel* label, const QString& symbol, int size = SmallSize, const QColor& color = QColor());
     // Leading "search" glyph inside a search / filter field
     static void addSearchIcon(QLineEdit* edit);
 };

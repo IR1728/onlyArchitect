@@ -14,6 +14,7 @@
 #include "SqlConsoleWidget.hpp"
 #include "DiagramView.hpp"
 #include "RibbonBarWidget.hpp"
+#include "ThemeManager.hpp"
 #include "BreadcrumbBarWidget.hpp"
 #include "StartPageWidget.hpp"
 #include "ToolboxWidget.hpp"
@@ -52,6 +53,7 @@ public:
 
     // M3 dynamic color: the seed chosen with Ribbon > Inicio > Visual Style (Nord 8 by default)
     static QColor savedThemeSeed();
+    void setThemeMode(ea::gui::ThemeMode mode); // Dark, Light (Gemini) or System, persisted
 
     // Creates an empty diagram of a UML kind (see ea::uml_diagram_kinds()) in a package,
     // shows it in the Model Explorer and opens it in a new tab. Returns its ID, or 0 on failure.

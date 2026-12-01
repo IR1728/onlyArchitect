@@ -92,7 +92,7 @@ void SimulationNodeItem::paint(QPainter* painter, const QStyleOptionGraphicsItem
     // Badge de Breakpoint
     if (m_hasBreakpoint) {
         painter->setBrush(QBrush(ea::gui::m3().error));
-        painter->setPen(QPen(Qt::white, 1));
+        painter->setPen(QPen(ea::gui::m3().onError, 1));
         painter->drawEllipse(m_rect.topRight() + QPointF(-4, 4), 6, 6);
     }
 
@@ -164,7 +164,7 @@ void SimulationWidget::setupUI() {
 
     // Controles Play / Pause / Step / Stop / Reset
     m_btnPlay = new QPushButton(QString::fromUtf8("▶️ Ejecutar"), toolbarWidget);
-    ea::gui::setThemedStyleSheet(m_btnPlay, "background-color: @success; color: white; font-weight: bold; border-radius: 4px; padding: 6px 12px;");
+    ea::gui::setThemedStyleSheet(m_btnPlay, "background-color: @success; color: @onPrimary; font-weight: bold; border-radius: 4px; padding: 6px 12px;");
     toolbarLayout->addWidget(m_btnPlay);
 
     m_btnPause = new QPushButton(QString::fromUtf8("⏸️ Pausa"), toolbarWidget);
