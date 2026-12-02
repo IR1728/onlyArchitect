@@ -1,6 +1,7 @@
 #include <QApplication>
 #include "MainWindow.hpp"
 #include "DarkTheme.hpp"
+#include "ThemeManager.hpp"
 
 #ifndef ONLYARCHITECT_VERSION
 #define ONLYARCHITECT_VERSION "1.0.7"
@@ -12,8 +13,11 @@ int main(int argc, char* argv[]) {
     app.setApplicationVersion(ONLYARCHITECT_VERSION);
     app.setOrganizationName("onlyArchitect");
 
-    // Material Design 3 on Nord: Fusion style, M3 palette and type scale, dynamic color from a seed
-    ea::gui::DarkTheme::apply(MainWindow::savedThemeSeed());
+    // Material Design 3: dark (Nord) or light (Gemini) as saved, applied before the window exists
+    // so it never shows the other theme first; dynamic color from the saved seed
+    auto& theme = ea::gui::ThemeManager::instance();
+    theme.loadFromSettings();
+    theme.apply();
 
     MainWindow window;
     if (argc > 1) {

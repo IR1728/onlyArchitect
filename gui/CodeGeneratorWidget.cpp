@@ -1,5 +1,6 @@
 #include "CodeGeneratorWidget.hpp"
 #include "DarkTheme.hpp"
+#include "CodeHighlighter.hpp"
 #include "M3Icons.hpp"
 #include "ea/export/ModelDocExporter.hpp"
 #include <QSplitter>
@@ -72,12 +73,14 @@ void CodeGeneratorWidget::setupUi() {
     // Code Tabs
     m_codeTabs = new QTabWidget(rightSplitter);
 
-    auto makeEditor = [](QWidget* parent) {
+    auto makeEditor = [](QWidget* parent, bool sql = false) {
         auto ed = new QPlainTextEdit(parent);
         ed->setReadOnly(true);
         ea::gui::setThemedStyleSheet(ed,
-            "QPlainTextEdit { background-color: @surfaceLowest; color: @primary; font-family: 'JetBrains Mono', 'Fira Code', 'Fira Mono', 'Noto Sans Mono', monospace; font-size: 12px; border: 1px solid @outlineVariant; border-radius: 4px; }"
+            "QPlainTextEdit { background-color: @codeBackground; color: @onSurface; font-family: 'JetBrains Mono', 'Fira Code', 'Fira Mono', 'Noto Sans Mono', monospace; font-size: 12px; border: 1px solid @outlineVariant; border-radius: 4px; }"
         );
+        new ea::gui::CodeHighlighter(ed->document(), sql ? ea::gui::CodeHighlighter::Language::Sql
+                                                         : ea::gui::CodeHighlighter::Language::Generic);
         return ed;
     };
 
@@ -86,7 +89,7 @@ void CodeGeneratorWidget::setupUi() {
     m_csharpEditor = makeEditor(m_codeTabs);
     m_pythonEditor = makeEditor(m_codeTabs);
     m_javaEditor = makeEditor(m_codeTabs);
-    m_sqlEditor = makeEditor(m_codeTabs);
+    m_sqlEditor = makeEditor(m_codeTabs, true);
 
     m_codeTabs->addTab(m_cppEditor, "C++ (.hpp / .cpp)");
     m_codeTabs->addTab(m_rustEditor, "Rust (.rs)");

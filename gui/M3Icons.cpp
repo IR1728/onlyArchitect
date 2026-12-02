@@ -7,6 +7,7 @@
 #include <QFile>
 #include <QFontDatabase>
 #include <QHash>
+#include <QIconEngine>
 #include <QLabel>
 #include <QLineEdit>
 #include <QPainter>
@@ -119,9 +120,9 @@ private:
     QHash<QString, char32_t> m_codepoints;
 };
 
-QPixmap transparentPixmap(int size) {
-    QPixmap pixmap(QSize(size, size) * HighDpi);
-    pixmap.setDevicePixelRatio(HighDpi);
+QPixmap transparentPixmap(int size, qreal dpr = HighDpi) {
+    QPixmap pixmap(QSize(size, size) * dpr);
+    pixmap.setDevicePixelRatio(dpr);
     pixmap.fill(Qt::transparent);
     return pixmap;
 }
@@ -140,8 +141,8 @@ QFont symbolFont(int size, Fill fill) {
     return font;
 }
 
-QPixmap renderGlyph(char32_t codepoint, const QColor& color, int size, Fill fill) {
-    QPixmap pixmap = transparentPixmap(size);
+QPixmap renderGlyph(char32_t codepoint, const QColor& color, int size, Fill fill, qreal dpr = HighDpi) {
+    QPixmap pixmap = transparentPixmap(size, dpr);
     QPainter painter(&pixmap);
     painter.setRenderHint(QPainter::TextAntialiasing);
     painter.setFont(symbolFont(size, fill));
@@ -153,33 +154,79 @@ QPixmap renderGlyph(char32_t codepoint, const QColor& color, int size, Fill fill
 // Fallback when the font is not installed: the bundled 24 px SVGs (outlined only)
 QString svgPath(const QString& symbol) { return QStringLiteral(":/icons/m3/%1.svg").arg(symbol); }
 
-QPixmap renderSvg(const QString& symbol, const QColor& color, int size) {
+QPixmap renderSvg(const QString& symbol, const QColor& color, int size, qreal dpr = HighDpi) {
     QFile file(svgPath(symbol));
     if (!file.open(QIODevice::ReadOnly)) return {};
     QByteArray svg = file.readAll();
     // Material Symbols carry no fill (black by default): give the root element the tint
     svg.replace("<svg ", "<svg fill=\"" + color.name().toLatin1() + "\" ");
 
-    QPixmap pixmap = transparentPixmap(size);
+    QPixmap pixmap = transparentPixmap(size, dpr);
     QSvgRenderer renderer(svg);
     QPainter painter(&pixmap);
     renderer.render(&painter, QRectF(0, 0, size, size));
     return pixmap;
 }
 
-QPixmap renderSymbol(const QString& symbol, const QColor& color, int size, Fill fill) {
+QPixmap renderSymbol(const QString& symbol, const QColor& color, int size, Fill fill, qreal dpr = HighDpi) {
     const SymbolFont& font = SymbolFont::instance();
     if (font.isLoaded()) {
-        if (const char32_t cp = font.codepoint(symbol)) return renderGlyph(cp, color, size, fill);
+        if (const char32_t cp = font.codepoint(symbol)) return renderGlyph(cp, color, size, fill, dpr);
     }
-    return renderSvg(symbol, color, size);
+    return renderSvg(symbol, color, size, dpr);
 }
 
-void addState(QIcon& icon, const QString& symbol, const QColor& color, Fill fill, QIcon::Mode mode, QIcon::State state) {
-    for (int size : {M3Icons::SmallSize, M3Icons::LargeSize}) {
-        icon.addPixmap(renderSymbol(symbol, color, size, fill), mode, state);
+// Renders the symbol whenever Qt asks for it, with the colors of the scheme active at that moment:
+// icons follow a theme change (light / dark / seed) without the widgets that hold them doing
+// anything but repaint. The tint is a token name when the caller's color is one, else fixed.
+class SymbolIconEngine : public QIconEngine {
+public:
+    SymbolIconEngine(QString symbol, QString token, QColor fixed)
+        : m_symbol(std::move(symbol)), m_token(std::move(token)), m_fixed(std::move(fixed)) {}
+
+    QIconEngine* clone() const override { return new SymbolIconEngine(m_symbol, m_token, m_fixed); }
+    QString key() const override { return QStringLiteral("m3symbol"); }
+    bool isNull() override { return false; }
+    QList<QSize> availableSizes(QIcon::Mode, QIcon::State) override {
+        return {QSize(M3Icons::SmallSize, M3Icons::SmallSize), QSize(M3Icons::LargeSize, M3Icons::LargeSize)};
     }
-}
+
+    QPixmap pixmap(const QSize& size, QIcon::Mode mode, QIcon::State state) override { return scaledPixmap(size, mode, state, 1.0); }
+
+    QPixmap scaledPixmap(const QSize& size, QIcon::Mode mode, QIcon::State state, qreal scale) override {
+        const int side = std::max(1, std::min(size.width(), size.height()));
+        const auto [color, fill] = look(mode, state);
+        const QString cacheKey = QStringLiteral("%1|%2|%3|%4").arg(side).arg(scale).arg(color.rgba()).arg(int(fill));
+        if (auto it = m_cache.constFind(cacheKey); it != m_cache.constEnd()) return *it;
+        if (m_cache.size() > 64) m_cache.clear(); // old themes
+        QPixmap pm = renderSymbol(m_symbol, color, side, fill, std::max<qreal>(scale, 1.0));
+        m_cache.insert(cacheKey, pm);
+        return pm;
+    }
+
+    void paint(QPainter* painter, const QRect& rect, QIcon::Mode mode, QIcon::State state) override {
+        const qreal dpr = painter->device() ? painter->device()->devicePixelRatioF() : 1.0;
+        const QPixmap pm = scaledPixmap(rect.size(), mode, state, dpr);
+        const QSize logical = (QSizeF(pm.size()) / pm.devicePixelRatio()).toSize();
+        painter->drawPixmap(QRect(rect.center() - QPoint(logical.width() / 2, logical.height() / 2), logical), pm);
+    }
+
+private:
+    // M3: outlined at rest, filled once checked / selected (the FILL axis of the variable font)
+    std::pair<QColor, Fill> look(QIcon::Mode mode, QIcon::State state) const {
+        const auto& scheme = m3();
+        if (mode == QIcon::Disabled) return {scheme.onSurfaceDisabled, Fill::Outlined};
+        if (state == QIcon::On) return {scheme.primary, Fill::Filled};
+        if (mode == QIcon::Active) return {scheme.primary, Fill::Outlined};
+        if (mode == QIcon::Selected) return {scheme.primary, Fill::Filled};
+        if (!m_token.isEmpty()) return {scheme.token(m_token), Fill::Outlined};
+        return {m_fixed.isValid() ? m_fixed : scheme.onSurfaceVariant, Fill::Outlined};
+    }
+
+    QString m_symbol, m_token;
+    QColor m_fixed;
+    QHash<QString, QPixmap> m_cache;
+};
 
 } // namespace
 
@@ -193,24 +240,10 @@ bool M3Icons::symbolFontLoaded() { return SymbolFont::instance().isLoaded(); }
 QString M3Icons::symbolFontFamily() { return SymbolFont::instance().family(); }
 
 QIcon M3Icons::icon(const QString& symbol, const QColor& color) {
-    const auto& scheme = m3();
-    const QColor normal = color.isValid() ? color : scheme.onSurfaceVariant;
-    const QString key = symbol + normal.name() + scheme.primary.name();
-
-    static QHash<QString, QIcon> cache;
-    if (auto it = cache.constFind(key); it != cache.constEnd()) return *it;
     if (!has(symbol)) return {};
-
-    // M3: outlined at rest, filled once checked / selected (the FILL axis of the variable font)
-    QIcon icon;
-    addState(icon, symbol, normal, Fill::Outlined, QIcon::Normal, QIcon::Off);
-    addState(icon, symbol, scheme.primary, Fill::Outlined, QIcon::Active, QIcon::Off);
-    addState(icon, symbol, scheme.primary, Fill::Filled, QIcon::Normal, QIcon::On);
-    addState(icon, symbol, scheme.primary, Fill::Filled, QIcon::Active, QIcon::On);
-    addState(icon, symbol, scheme.primary, Fill::Filled, QIcon::Selected, QIcon::Off);
-    addState(icon, symbol, scheme.onSurfaceDisabled, Fill::Outlined, QIcon::Disabled, QIcon::Off);
-    cache.insert(key, icon);
-    return icon;
+    // A color of the scheme is remembered by its token, so the icon follows later theme changes
+    const QString token = color.isValid() ? m3().tokenOf(color) : QStringLiteral("onSurfaceVariant");
+    return QIcon(new SymbolIconEngine(symbol, token, token.isEmpty() ? color : QColor()));
 }
 
 void M3Icons::decorate(QAbstractButton* button, const QString& symbol, int size) {
@@ -221,9 +254,18 @@ void M3Icons::decorate(QAbstractButton* button, const QString& symbol, int size)
 
 QLabel* M3Icons::label(const QString& symbol, QWidget* parent, int size, const QColor& color) {
     auto* l = new QLabel(parent);
-    l->setPixmap(icon(symbol, color).pixmap(size, size));
+    setLabelIcon(l, symbol, size, color);
     l->setFixedSize(size, size);
     return l;
+}
+
+void M3Icons::setLabelIcon(QLabel* label, const QString& symbol, int size, const QColor& color) {
+    if (!label) return;
+    const QIcon i = icon(symbol, color);
+    // DarkTheme::applyScheme() re-renders labels that carry these properties
+    label->setProperty("m3Icon", QVariant::fromValue(i));
+    label->setProperty("m3IconSize", size);
+    label->setPixmap(i.pixmap(size, size));
 }
 
 void M3Icons::addSearchIcon(QLineEdit* edit) {

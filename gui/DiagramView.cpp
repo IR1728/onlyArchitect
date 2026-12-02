@@ -127,7 +127,7 @@ DiagramView::DiagramView(std::shared_ptr<ea::Diagram> diagram, ea::Repository& r
     setAcceptDrops(true);               // Toolbox tools can be dropped on the canvas
     setMouseTracking(true);
     viewport()->setMouseTracking(true);
-    setBackgroundBrush(ea::gui::m3().surfaceLowest); // M3 surface-container-lowest: infinite canvas
+    setBackgroundBrush(ea::gui::m3().canvasBackground); // infinite canvas
 
     m_cursorSendTimer.start();
     m_moveSendTimer.start();
@@ -1502,20 +1502,33 @@ void DiagramView::wheelEvent(QWheelEvent* event) {
 }
 
 void DiagramView::drawBackground(QPainter* painter, const QRectF& rect) {
-    // M3 surface-container-lowest: deep Polar Night canvas
-    painter->fillRect(rect, ea::gui::m3().surfaceLowest);
+    const auto& scheme = ea::gui::m3();
+    painter->fillRect(rect, scheme.canvasBackground); // deep Polar Night (dark) / pure white (light)
 
-    // Subtle dot grid in Nord 3 (outline), translucent so diagrams stay in front
-    constexpr int GridDotAlpha = 150;
-    painter->setPen(QPen(ea::gui::withAlpha(ea::gui::m3().outline, GridDotAlpha), 1.2));
     const int gridSize = 20;
-
-    qreal left = int(rect.left()) - (int(rect.left()) % gridSize);
-    qreal top = int(rect.top()) - (int(rect.top()) % gridSize);
-
-    for (qreal x = left; x < rect.right(); x += gridSize) {
-        for (qreal y = top; y < rect.bottom(); y += gridSize) {
-            painter->drawPoint(QPointF(x, y));
+    constexpr int MajorEvery = 5;
+    const int left = int(std::floor(rect.left() / gridSize)) * gridSize;
+    const int top = int(std::floor(rect.top() / gridSize)) * gridSize;
+    if (scheme.isLight) {
+        // Very light minor / major lines: the UML symbols stay in front
+        painter->save();
+        painter->setRenderHint(QPainter::Antialiasing, false);
+        for (int pass = 0; pass < 2; ++pass) {
+            const bool major = pass == 1;
+            painter->setPen(QPen(major ? scheme.canvasGridMajor : scheme.canvasGridMinor, 1.0));
+            for (int x = left; x < rect.right(); x += gridSize) {
+                if ((x / gridSize % MajorEvery == 0) == major) painter->drawLine(QPointF(x, rect.top()), QPointF(x, rect.bottom()));
+            }
+            for (int y = top; y < rect.bottom(); y += gridSize) {
+                if ((y / gridSize % MajorEvery == 0) == major) painter->drawLine(QPointF(rect.left(), y), QPointF(rect.right(), y));
+            }
+        }
+        painter->restore();
+    } else {
+        // Subtle dot grid in Nord 3 (outline), translucent so diagrams stay in front
+        painter->setPen(QPen(scheme.canvasGridMinor, 1.2));
+        for (int x = left; x < rect.right(); x += gridSize) {
+            for (int y = top; y < rect.bottom(); y += gridSize) painter->drawPoint(QPointF(x, y));
         }
     }
 
@@ -1673,7 +1686,9 @@ bool DiagramView::exportToTikz(const QString& filePath) {
 
     // The core renderer is Qt-free; Qt only handles the file. QSaveFile writes a temporary file and
     // renames it on commit(), so a failed export never truncates an existing .tex.
-    const std::string latex = ea::DiagramRenderer().RenderToTikZ(*m_diagram, m_repo);
+    ea::DiagramRenderer renderer; // same colors as the canvas the user is looking at
+    renderer.SetTheme(ea::gui::m3().isLight ? ea::DiagramRenderer::Theme::Light : ea::DiagramRenderer::Theme::Dark);
+    const std::string latex = renderer.RenderToTikZ(*m_diagram, m_repo);
     QSaveFile file(filePath);
     if (!file.open(QIODevice::WriteOnly)) return false;
     const QByteArray bytes = QByteArray::fromStdString(latex);

@@ -392,9 +392,8 @@ void DiagramConnectorItem::paint(QPainter* painter, const QStyleOptionGraphicsIt
         return;
     }
 
-    // Paleta de conectores para tema oscuro moderno
-    // Nord Frost: secondary at rest, primary when selected (M3 selection)
-    QColor lineColor = isSelected ? ea::gui::m3().primary : ea::gui::m3().secondary;
+    // connectorLine at rest (Nord Frost in dark, neutral grey on white in light), primary when selected
+    QColor lineColor = isSelected ? ea::gui::m3().primary : ea::gui::m3().connectorLine;
     double lineWidth = isSelected ? 2.0 : 1.5;
     Qt::PenStyle lineStyle = Qt::SolidLine;
 
@@ -421,7 +420,7 @@ void DiagramConnectorItem::paint(QPainter* painter, const QStyleOptionGraphicsIt
     if (type == ea::ConnectorType::Generalization || type == ea::ConnectorType::Realization) {
         // Hollow closed triangle
         painter->setPen(QPen(lineColor, 1.5));
-        painter->setBrush(ea::gui::m3().surfaceLow); // Fondo oscuro
+        painter->setBrush(ea::gui::m3().canvasBackground); // hollow: the canvas shows through
         painter->drawPolygon(m_endArrow);
     } else if (type == ea::ConnectorType::Composition) {
         // Solid diamond at start
@@ -431,7 +430,7 @@ void DiagramConnectorItem::paint(QPainter* painter, const QStyleOptionGraphicsIt
     } else if (type == ea::ConnectorType::Aggregation) {
         // Hollow diamond at start
         painter->setPen(QPen(lineColor, 1.5));
-        painter->setBrush(ea::gui::m3().surfaceLow);
+        painter->setBrush(ea::gui::m3().canvasBackground);
         painter->drawPolygon(m_diamond);
     } else if (type == ea::ConnectorType::Dependency || type == ea::ConnectorType::Usage ||
                type == ea::ConnectorType::Abstraction || type == ea::ConnectorType::ControlFlow ||
@@ -539,7 +538,7 @@ void DiagramConnectorItem::paint(QPainter* painter, const QStyleOptionGraphicsIt
             const QRectF bgRect(anchor.x() - boxW / 2.0, anchor.y() - boxH / 2.0, boxW, boxH);
 
             painter->setPen(Qt::NoPen);
-            painter->setBrush(ea::gui::withAlpha(ea::gui::m3().surfaceLowest, 210));
+            painter->setBrush(ea::gui::withAlpha(ea::gui::m3().canvasBackground, 210));
             painter->drawRoundedRect(bgRect, 4, 4);
 
             painter->setPen(ea::gui::m3().onSurfaceVariant);
@@ -574,8 +573,8 @@ void DiagramConnectorItem::paint(QPainter* painter, const QStyleOptionGraphicsIt
                                 textRect.width() + 10.0,
                                 textRect.height() + 4.0);
 
-            painter->setPen(QPen(ea::gui::m3().surfaceHighest, 1.0));
-            painter->setBrush(ea::gui::withAlpha(ea::gui::m3().surfaceLow, 228));
+            painter->setPen(QPen(ea::gui::m3().isLight ? ea::gui::m3().outlineVariant : ea::gui::m3().surfaceHighest, 1.0));
+            painter->setBrush(ea::gui::m3().connectorLabelBg);
             painter->drawRoundedRect(bgRect, 4, 4);
 
             painter->setPen(ea::gui::m3().onSurface);
@@ -600,7 +599,7 @@ void DiagramConnectorItem::paint(QPainter* painter, const QStyleOptionGraphicsIt
         const qreal tw = fm.horizontalAdvance(text);
         const qreal th = fm.height();
         const QRectF r(pos.x() - tw / 2.0 - 2.0, pos.y() - th / 2.0, tw + 4.0, th);
-        painter->fillRect(r, ea::gui::withAlpha(ea::gui::m3().surfaceLowest, 195));
+        painter->fillRect(r, ea::gui::withAlpha(ea::gui::m3().canvasBackground, 195));
         painter->setPen(ea::gui::m3().primary);
         painter->drawText(r, Qt::AlignCenter, text);
     };

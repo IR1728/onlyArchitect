@@ -2,6 +2,7 @@
 #include <QColorDialog>
 #include <QSettings>
 #include "DarkTheme.hpp"
+#include "ThemeManager.hpp"
 #include "M3Icons.hpp"
 #include "EapToQeaTransferDialog.hpp"
 #include "NewDiagramDialog.hpp"
@@ -211,6 +212,13 @@ void MainWindow::createRibbon() {
     });
     connect(m_ribbonBar, &ea::gui::RibbonBarWidget::windowSelectorRequested, this, &MainWindow::openWindowSelector);
     connect(m_ribbonBar, &ea::gui::RibbonBarWidget::visualStyleClicked, this, &MainWindow::chooseThemeSeed);
+    connect(m_ribbonBar, &ea::gui::RibbonBarWidget::themeModeRequested, this, &MainWindow::setThemeMode);
+    connect(m_ribbonBar, &ea::gui::RibbonBarWidget::themeToggleRequested, this, []() { ea::gui::ThemeManager::instance().toggle(); });
+    auto* toggleTheme = new QAction(tr("Alternar modo claro / oscuro"), this);
+    toggleTheme->setShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_T));
+    toggleTheme->setShortcutContext(Qt::ApplicationShortcut);
+    connect(toggleTheme, &QAction::triggered, this, []() { ea::gui::ThemeManager::instance().toggle(); });
+    addAction(toggleTheme);
     connect(m_ribbonBar, &ea::gui::RibbonBarWidget::fullScreenClicked, this, [this]() {
         isFullScreen() ? showNormal() : showFullScreen();
     });
@@ -1703,19 +1711,21 @@ void MainWindow::showPaletteFor(DiagramView* view) {
                                         : ea::palette_for(nullptr));
 }
 
-namespace {
-constexpr const char* ThemeSeedSetting = "theme/seed";
-} // namespace
-
 QColor MainWindow::savedThemeSeed() {
-    const QColor seed(QSettings().value(ThemeSeedSetting).toString());
+    const QColor seed(QSettings().value(ea::gui::ThemeManager::SeedSetting).toString());
     return seed.isValid() ? seed : ea::gui::DarkTheme::defaultSeed();
 }
 
 void MainWindow::chooseThemeSeed() {
     const QColor seed = QColorDialog::getColor(ea::gui::m3().primary, this, tr("Visual Style: accent seed (M3 dynamic color)"));
     if (!seed.isValid()) return;
-    QSettings().setValue(ThemeSeedSetting, seed.name());
-    ea::gui::DarkTheme::apply(seed);
+    auto& theme = ea::gui::ThemeManager::instance();
+    theme.setSeed(seed);
+    theme.apply();
     statusBar()->showMessage(tr("Theme seed %1 applied").arg(seed.name()), 4000);
+}
+
+void MainWindow::setThemeMode(ea::gui::ThemeMode mode) {
+    ea::gui::ThemeManager::instance().setMode(mode);
+    statusBar()->showMessage(tr("Tema: %1").arg(ea::gui::ThemeManager::modeLabel(mode)), 3000);
 }

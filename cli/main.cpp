@@ -25,7 +25,7 @@ Commands:
   tree <file.qea> [max_depth]
       Print the model hierarchy tree (packages, elements, diagrams).
 
-  render <file.qea> --diagram <id/name> --out <file.svg|png>
+  render <file.qea> --diagram <id/name> --out <file.svg|png> [--theme dark|light]
       Render a diagram to vector SVG or raster PNG using Cairo.
 
   layout <file.qea> --diagram <id/name> [--algo force|grid] [--save]
@@ -167,10 +167,13 @@ int main(int argc, char* argv[]) {
     if (cmd == "render") {
         std::string diag_id_str;
         std::string out_path = "diagram.svg";
+        std::string theme_str = "dark";
         for (int i = 3; i < argc; ++i) {
             std::string arg = argv[i];
             if ((arg == "--diagram" || arg == "-d") && i + 1 < argc) {
                 diag_id_str = argv[++i];
+            } else if (arg == "--theme" && i + 1 < argc) {
+                theme_str = argv[++i];
             } else if ((arg == "--out" || arg == "-o") && i + 1 < argc) {
                 out_path = argv[++i];
             }
@@ -194,6 +197,7 @@ int main(int argc, char* argv[]) {
                   << diag->GetDiagramLinks().size() << " links)...\n";
 
         ea::DiagramRenderer renderer;
+        renderer.SetTheme(theme_str == "light" ? ea::DiagramRenderer::Theme::Light : ea::DiagramRenderer::Theme::Dark);
         bool ok = false;
         if (out_path.size() >= 4 && out_path.substr(out_path.size() - 4) == ".png") {
             ok = renderer.RenderToPNGFile(*diag, repo, out_path);

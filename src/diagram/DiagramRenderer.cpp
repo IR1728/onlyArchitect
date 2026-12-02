@@ -15,33 +15,62 @@
 #include <string_view>
 #include <vector>
 #include <iostream>
+#include <memory>
 #include <cairo.h>
 
 namespace ea {
 
 namespace {
 
-// Material Design 3 on Nord for exported diagrams (diseño/ guide): the same tokens and 4 px grid
-// metrics as the interactive canvas (gui/DarkTheme.hpp), kept here because the core has no Qt.
-namespace nord {
-constexpr const char* SurfaceLowest = "#1E222A";    // canvas
-constexpr const char* Surface = "#2E3440";          // package body
-constexpr const char* SurfaceContainer = "#3B4252"; // node body
-constexpr const char* SurfaceHigh = "#434C5E";      // node header (gradient start)
-constexpr const char* HeaderEnd = "#3E485B";        // node header (gradient end)
-constexpr const char* Outline = "#4C566A";
-constexpr const char* OutlineVariant = "#3D4555";
-constexpr const char* OnSurface = "#ECEFF4";
-constexpr const char* OnSurfaceVariant = "#D8DEE9";
-constexpr const char* Primary = "#88C0D0";
-constexpr const char* Secondary = "#81A1C1";
-constexpr const char* Tertiary = "#B48EAD";
-constexpr const char* Error = "#BF616A";
-constexpr const char* Warning = "#EBCB8B";
-constexpr const char* Success = "#A3BE8C";
-constexpr const char* NoteBody = "#3E4250";
-constexpr const char* PrimaryContainer = "#475B68";
-} // namespace nord
+// Material Design 3 for exported diagrams (diseño/ guide): the same tokens and 4 px grid metrics as
+// the interactive canvas (gui/DarkTheme.hpp), kept here because the core has no Qt. Dark is Nord,
+// light is Gemini (plan_de_implementación_modo_claro §2-3); DiagramRenderer::SetTheme picks one.
+struct ExportTokens {
+    const char* SurfaceLowest;    // canvas
+    const char* Surface;          // package body
+    const char* SurfaceContainer; // node body
+    const char* SurfaceHigh;      // node header (gradient start)
+    const char* HeaderEnd;        // node header (gradient end)
+    const char* Outline;
+    const char* OutlineVariant;
+    const char* OnSurface;
+    const char* OnSurfaceVariant;
+    const char* Primary;
+    const char* Secondary;        // connectors
+    const char* Tertiary;
+    const char* Error;
+    const char* Warning;
+    const char* Success;
+    const char* NoteBody;
+    const char* PrimaryContainer;
+    const char* ShadowColor;
+    const char* ShadowOpacity;
+    bool light;
+};
+
+constexpr ExportTokens DarkTokens{"#1E222A", "#2E3440", "#3B4252", "#434C5E", "#3E485B", "#4C566A", "#3D4555",
+                                  "#ECEFF4", "#D8DEE9", "#88C0D0", "#81A1C1", "#B48EAD", "#BF616A", "#EBCB8B",
+                                  "#A3BE8C", "#3E4250", "#475B68", "#0F1218", "0.43", false};
+constexpr ExportTokens LightTokens{"#FFFFFF", "#F8FAFD", "#FFFFFF", "#E9EEF6", "#F0F4F9", "#747775", "#C4C7C5",
+                                   "#1F1F1F", "#444746", "#0B57D0", "#444746", "#7438C9", "#B3261E", "#B06000",
+                                   "#146C2E", "#FEF9E7", "#D3E3FD", "#1F1F1F", "0.12", true};
+
+thread_local const ExportTokens* g_tokens = &DarkTokens;
+const ExportTokens& tok() { return *g_tokens; }
+
+// The renderer's theme for the duration of one public call
+class TokenScope {
+public:
+    explicit TokenScope(DiagramRenderer::Theme theme) : m_previous(g_tokens) {
+        g_tokens = theme == DiagramRenderer::Theme::Light ? &LightTokens : &DarkTokens;
+    }
+    ~TokenScope() { g_tokens = m_previous; }
+    TokenScope(const TokenScope&) = delete;
+    TokenScope& operator=(const TokenScope&) = delete;
+
+private:
+    const ExportTokens* m_previous;
+};
 
 constexpr const char* SansFamily = "Inter, 'Plus Jakarta Sans', 'Segoe UI', 'Noto Sans', Cantarell, sans-serif";
 constexpr const char* MonoFamily = "'JetBrains Mono', 'Fira Code', 'Cascadia Code', 'Noto Sans Mono', monospace";
@@ -62,16 +91,37 @@ struct NodeStyle {
     const char* accent;
 };
 
-NodeStyle node_style(ObjectType type) {
+// Light: the canvas' pastel family colors (plan §3), same as gui/UmlSymbolPainter
+NodeStyle light_node_style(ObjectType type) {
     switch (type) {
-        case ObjectType::Package: return {nord::Surface, nord::Secondary};
-        case ObjectType::Note: return {nord::NoteBody, nord::Warning};
-        case ObjectType::Interface: return {nord::SurfaceContainer, nord::Tertiary};
-        case ObjectType::Enumeration: return {nord::SurfaceContainer, nord::Secondary};
-        case ObjectType::UseCase: return {nord::SurfaceContainer, nord::Primary};
-        case ObjectType::Component: return {nord::PrimaryContainer, nord::Primary};
-        case ObjectType::Actor: return {nord::SurfaceContainer, nord::Success};
-        default: return {nord::SurfaceContainer, nord::Outline};
+        case ObjectType::Interface:
+        case ObjectType::Enumeration: return {"#F4FAF6", "#188038"};
+        case ObjectType::UseCase:
+        case ObjectType::Actor: return {"#F0F6FF", "#0B57D0"};
+        case ObjectType::Component:
+        case ObjectType::Artifact:
+        case ObjectType::Node: return {"#F6F2FD", "#6750A4"};
+        case ObjectType::Activity:
+        case ObjectType::Action:
+        case ObjectType::State: return {"#FFF8F0", "#B55908"};
+        case ObjectType::Package:
+        case ObjectType::Boundary: return {"#F8FAFD", "#747775"};
+        case ObjectType::Note: return {"#FEF9E7", "#B06000"};
+        default: return {"#FFFFFF", "#5F6368"};
+    }
+}
+
+NodeStyle node_style(ObjectType type) {
+    if (tok().light) return light_node_style(type);
+    switch (type) {
+        case ObjectType::Package: return {tok().Surface, tok().Secondary};
+        case ObjectType::Note: return {tok().NoteBody, tok().Warning};
+        case ObjectType::Interface: return {tok().SurfaceContainer, tok().Tertiary};
+        case ObjectType::Enumeration: return {tok().SurfaceContainer, tok().Secondary};
+        case ObjectType::UseCase: return {tok().SurfaceContainer, tok().Primary};
+        case ObjectType::Component: return {tok().PrimaryContainer, tok().Primary};
+        case ObjectType::Actor: return {tok().SurfaceContainer, tok().Success};
+        default: return {tok().SurfaceContainer, tok().Outline};
     }
 }
 
@@ -87,12 +137,12 @@ char visibility_char(Scope scope) {
 
 const char* visibility_color(Scope scope) {
     switch (scope) {
-        case Scope::Private: return nord::Error;
-        case Scope::Protected: return nord::Warning;
-        case Scope::Package: return nord::Secondary;
+        case Scope::Private: return tok().Error;
+        case Scope::Protected: return tok().Warning;
+        case Scope::Package: return tok().Secondary;
         case Scope::Public: break;
     }
-    return nord::Success;
+    return tok().Success;
 }
 
 // One feature line: visibility at x + 12, signature at x + 28, type in the secondary accent
@@ -103,7 +153,7 @@ void svg_feature(std::ostringstream& svg, const ScreenRect& r, double top, Scope
         << "\" font-size=\"12\" fill=\"" << visibility_color(scope) << "\">" << visibility_char(scope) << "</text>\n";
     svg << "<text x=\"" << (r.x + m3::PadX + m3::Gutter) << "\" y=\"" << baseline << "\" font-family=\"" << MonoFamily
         << "\" font-size=\"12\" fill=\"" << signature_color << "\">" << utils::escape_xml(signature);
-    if (!type.empty()) svg << "<tspan fill=\"" << nord::Secondary << "\"> : " << utils::escape_xml(type) << "</tspan>";
+    if (!type.empty()) svg << "<tspan fill=\"" << tok().Secondary << "\"> : " << utils::escape_xml(type) << "</tspan>";
     svg << "</text>\n";
 }
 
@@ -196,7 +246,7 @@ void svg_note_text(std::ostringstream& svg, const ScreenRect& r, const std::stri
     double baseline = r.y + m3::PadY + m3::TextBaseline;
     for (const std::string& line : lines) {
         svg << "<text x=\"" << x << "\" y=\"" << baseline << "\" font-family=\"" << SansFamily << "\" font-size=\"" << NoteFontSize
-            << "\" fill=\"" << nord::OnSurfaceVariant << "\">" << utils::escape_xml(line) << "</text>\n";
+            << "\" fill=\"" << tok().OnSurfaceVariant << "\">" << utils::escape_xml(line) << "</text>\n";
         baseline += NoteLineH;
     }
 }
@@ -215,14 +265,14 @@ void svg_actor(std::ostringstream& svg, const ScreenRect& r, const std::string& 
     const double foot = r.y + figure_h - 1.0;
 
     svg << "<g fill=\"none\" stroke=\"" << accent << "\" stroke-width=\"1.5\" stroke-linecap=\"round\">"
-        << "<circle cx=\"" << cx << "\" cy=\"" << head_cy << "\" r=\"" << head << "\" fill=\"" << nord::SurfaceContainer << "\" />"
+        << "<circle cx=\"" << cx << "\" cy=\"" << head_cy << "\" r=\"" << head << "\" fill=\"" << tok().SurfaceContainer << "\" />"
         << "<line x1=\"" << cx << "\" y1=\"" << neck << "\" x2=\"" << cx << "\" y2=\"" << hip << "\" />"
         << "<line x1=\"" << (cx - span) << "\" y1=\"" << arms << "\" x2=\"" << (cx + span) << "\" y2=\"" << arms << "\" />"
         << "<line x1=\"" << cx << "\" y1=\"" << hip << "\" x2=\"" << (cx - span * 0.8) << "\" y2=\"" << foot << "\" />"
         << "<line x1=\"" << cx << "\" y1=\"" << hip << "\" x2=\"" << (cx + span * 0.8) << "\" y2=\"" << foot << "\" />"
         << "</g>\n";
     svg << "<text x=\"" << cx << "\" y=\"" << (r.y + r.height - 5.0) << "\" font-family=\"" << SansFamily
-        << "\" font-size=\"13\" font-weight=\"500\" text-anchor=\"middle\" fill=\"" << nord::OnSurface << "\">"
+        << "\" font-size=\"13\" font-weight=\"500\" text-anchor=\"middle\" fill=\"" << tok().OnSurface << "\">"
         << utils::escape_xml(name) << "</text>\n";
 }
 
@@ -231,7 +281,7 @@ void svg_component_glyph(std::ostringstream& svg, const ScreenRect& r, const cha
     constexpr double W = 14.0, H = 16.0, TabW = 8.0, TabH = 4.0;
     const double x = r.x + r.width - m3::PadX - W + TabW / 2.0;
     const double y = r.y + m3::PadY + 2.0;
-    svg << "<g fill=\"" << nord::SurfaceContainer << "\" stroke=\"" << accent << "\" stroke-width=\"1\">"
+    svg << "<g fill=\"" << tok().SurfaceContainer << "\" stroke=\"" << accent << "\" stroke-width=\"1\">"
         << "<rect x=\"" << x << "\" y=\"" << y << "\" width=\"" << W << "\" height=\"" << H << "\" rx=\"1.5\" />";
     for (double tab_y : {y + 3.0, y + H - 3.0 - TabH}) {
         svg << "<rect x=\"" << (x - TabW / 2.0) << "\" y=\"" << tab_y << "\" width=\"" << TabW << "\" height=\"" << TabH << "\" rx=\"1\" />";
@@ -241,7 +291,7 @@ void svg_component_glyph(std::ostringstream& svg, const ScreenRect& r, const cha
 
 void svg_divider(std::ostringstream& svg, const ScreenRect& r, double y) {
     svg << "<line x1=\"" << r.x << "\" y1=\"" << y << "\" x2=\"" << (r.x + r.width) << "\" y2=\"" << y
-        << "\" stroke=\"" << nord::OutlineVariant << "\" stroke-width=\"1\" />\n";
+        << "\" stroke=\"" << tok().OutlineVariant << "\" stroke-width=\"1\" />\n";
 }
 
 void cairo_hex(cairo_t* cr, const char* hex) {
@@ -476,7 +526,7 @@ void cairo_draw_connector(cairo_t* cr, const Diagram& diagram, const DiagramLink
     const auto msgSort = isSeqMsg ? sequence::message_sort(*conn) : sequence::MessageSort::Synchronous;
 
     cairo_save(cr);
-    cairo_hex(cr, isSeqMsg ? nord::OnSurfaceVariant : nord::Secondary);
+    cairo_hex(cr, isSeqMsg ? tok().OnSurfaceVariant : tok().Secondary);
     cairo_set_line_width(cr, 1.5);
     if (type == ConnectorType::Realization || type == ConnectorType::Dependency ||
         type == ConnectorType::Usage || type == ConnectorType::Abstraction ||
@@ -509,9 +559,9 @@ void cairo_draw_connector(cairo_t* cr, const Diagram& diagram, const DiagramLink
         cairo_line_to(cr, x1, y1);
         cairo_line_to(cr, x2, y2);
         cairo_close_path(cr);
-        cairo_hex(cr, nord::SurfaceLowest);
+        cairo_hex(cr, tok().SurfaceLowest);
         cairo_fill_preserve(cr);
-        cairo_hex(cr, nord::Secondary);
+        cairo_hex(cr, tok().Secondary);
         cairo_stroke(cr);
     } else if (type == ConnectorType::Composition || type == ConnectorType::Aggregation) {
         const ScreenPoint& s = pts[0];
@@ -526,9 +576,9 @@ void cairo_draw_connector(cairo_t* cr, const Diagram& diagram, const DiagramLink
             cairo_line_to(cr, s.x + ux * 14.0, s.y + uy * 14.0);
             cairo_line_to(cr, s.x + ux * 7.0 - nx * 4.5, s.y + uy * 7.0 - ny * 4.5);
             cairo_close_path(cr);
-            cairo_hex(cr, type == ConnectorType::Composition ? nord::Secondary : nord::SurfaceLowest);
+            cairo_hex(cr, type == ConnectorType::Composition ? tok().Secondary : tok().SurfaceLowest);
             cairo_fill_preserve(cr);
-            cairo_hex(cr, nord::Secondary);
+            cairo_hex(cr, tok().Secondary);
             cairo_stroke(cr);
         }
     } else if (type == ConnectorType::Message) {
@@ -545,7 +595,7 @@ void cairo_draw_connector(cairo_t* cr, const Diagram& diagram, const DiagramLink
             cairo_line_to(cr, x1, y1);
             cairo_line_to(cr, x2, y2);
             cairo_close_path(cr);
-            cairo_hex(cr, isSeqMsg ? nord::OnSurfaceVariant : nord::Secondary);
+            cairo_hex(cr, isSeqMsg ? tok().OnSurfaceVariant : tok().Secondary);
             cairo_fill(cr);
         }
     } else if (type == ConnectorType::Dependency || type == ConnectorType::Usage ||
@@ -585,13 +635,13 @@ void cairo_draw_connector(cairo_t* cr, const Diagram& diagram, const DiagramLink
         cairo_text_extents_t ext;
         cairo_text_extents(cr, label.c_str(), &ext);
         const double tx = leftAligned ? mx : (mx - ext.width / 2.0);
-        // Subtle dark halo behind sequence labels so text stays legible across vertical dashed lifelines
+        // Subtle halo behind sequence labels so text stays legible across vertical dashed lifelines
         if (isSeqMsg) {
-            cairo_hex_alpha(cr, nord::SurfaceLowest, 0.88);
+            cairo_hex_alpha(cr, tok().SurfaceLowest, 0.88);
             cairo_rectangle(cr, tx - 3.0, my - ext.height - 2.0, ext.width + 6.0, ext.height + 5.0);
             cairo_fill(cr);
         }
-        cairo_hex(cr, isSeqMsg ? nord::OnSurface : nord::OnSurfaceVariant);
+        cairo_hex(cr, isSeqMsg ? tok().OnSurface : tok().OnSurfaceVariant);
         cairo_move_to(cr, tx, my);
         cairo_show_text(cr, label.c_str());
     }
@@ -680,18 +730,18 @@ void tikz_object(tikz::Document& doc, const DiagramObject& dobj, Repository& rep
     const tikz::Point corner{r.x, r.y};
 
     if (sequence::is_interaction_frame(type)) {
-        doc.Rectangle(corner, r.width, r.height, tikz_shape(nord::Surface, nord::Secondary, 1.2));
+        doc.Rectangle(corner, r.width, r.height, tikz_shape(tok().Surface, tok().Secondary, 1.2));
         const std::string op = (type == ObjectType::InteractionOccurrence)
             ? "ref" : sequence::fragment_operator(elem ? elem->GetNType() : 0);
         doc.Text({r.x + 8.0, r.y + 8.0}, op + (name.empty() ? "" : (" [" + name + "]")),
-                 tikz_hex(nord::Primary), tikz::TextFormat{true, false, false, false});
+                 tikz_hex(tok().Primary), tikz::TextFormat{true, false, false, false});
         return;
     }
 
     if (type == ObjectType::Lifeline || (is_sequence && sequence::is_lifeline_kind(type))) {
         const double hh = std::min(46.0, r.height);
         const double cx = r.x + r.width / 2.0;
-        tikz::Style dashed = tikz_line(nord::Outline, 1.2);
+        tikz::Style dashed = tikz_line(tok().Outline, 1.2);
         dashed.dash = "on 5pt off 4pt";
         doc.Line({cx, r.y + hh}, {cx, r.y + r.height}, dashed);
         if (activations) {
@@ -701,54 +751,54 @@ void tikz_object(tikz::Document& doc, const DiagramObject& dobj, Repository& rep
                     const double bottom = std::min(coords.ToScreenPoint(0, -a.bottom).y, r.y + r.height);
                     if (bottom > top) {
                         doc.Rectangle({cx - 6.0 + a.depth * 6.0, top}, 12.0, bottom - top,
-                                      tikz_shape(nord::SurfaceHigh, nord::Primary, 1.0));
+                                      tikz_shape(tok().SurfaceHigh, tok().Primary, 1.0));
                     }
                 }
             }
         }
-        doc.RoundedRectangle(corner, r.width, hh, 6.0, tikz_shape(nord::SurfaceHigh, nord::Primary, 1.3));
-        doc.Text({cx, r.y + hh / 2.0}, name, tikz_hex(nord::OnSurface),
+        doc.RoundedRectangle(corner, r.width, hh, 6.0, tikz_shape(tok().SurfaceHigh, tok().Primary, 1.3));
+        doc.Text({cx, r.y + hh / 2.0}, name, tikz_hex(tok().OnSurface),
                  tikz::TextFormat{true, false, false, false}, tikz::Anchor::Center);
         return;
     }
 
     if (type == ObjectType::UseCase) {
         doc.Ellipse(center, r.width / 2.0, r.height / 2.0, tikz_shape(style.body, style.accent));
-        doc.Text(center, name, tikz_hex(nord::OnSurface), {}, tikz::Anchor::Center);
+        doc.Text(center, name, tikz_hex(tok().OnSurface), {}, tikz::Anchor::Center);
         return;
     }
 
     if (type == ObjectType::Note) {
-        doc.Rectangle(corner, r.width, r.height, tikz_shape(nord::NoteBody, nord::Warning));
+        doc.Rectangle(corner, r.width, r.height, tikz_shape(tok().NoteBody, tok().Warning));
         const std::string text = elem ? elem->GetNotes() : name;
-        doc.Text({r.x + m3::PadX, r.y + m3::PadY}, text, tikz_hex(nord::OnSurface));
+        doc.Text({r.x + m3::PadX, r.y + m3::PadY}, text, tikz_hex(tok().OnSurface));
         return;
     }
 
     if (type == ObjectType::InitialNode || type == ObjectType::FinalState) {
         const double radius = std::min(r.width, r.height) / 2.0;
         if (type == ObjectType::InitialNode) {
-            doc.Ellipse(center, radius, radius, tikz_shape(nord::OnSurface, nord::Primary, 1.5));
+            doc.Ellipse(center, radius, radius, tikz_shape(tok().OnSurface, tok().Primary, 1.5));
         } else {
-            doc.Ellipse(center, radius, radius, tikz_shape(nord::SurfaceLowest, nord::OnSurface, 1.8));
-            doc.Ellipse(center, radius * 0.6, radius * 0.6, tikz_shape(nord::OnSurface, nord::OnSurface));
+            doc.Ellipse(center, radius, radius, tikz_shape(tok().SurfaceLowest, tok().OnSurface, 1.8));
+            doc.Ellipse(center, radius * 0.6, radius * 0.6, tikz_shape(tok().OnSurface, tok().OnSurface));
         }
         if (!name.empty()) {
-            doc.Text({center.x, r.y + r.height + 4.0}, name, tikz_hex(nord::OnSurface), {}, tikz::Anchor::North);
+            doc.Text({center.x, r.y + r.height + 4.0}, name, tikz_hex(tok().OnSurface), {}, tikz::Anchor::North);
         }
         return;
     }
 
     if (type == ObjectType::Decision || type == ObjectType::MergeNode) {
         doc.Polyline({{center.x, r.y}, {r.x + r.width, center.y}, {center.x, r.y + r.height}, {r.x, center.y}},
-                     tikz_shape(nord::SurfaceContainer, nord::Warning, 1.5), true);
+                     tikz_shape(tok().SurfaceContainer, tok().Warning, 1.5), true);
         return;
     }
 
     if (type == ObjectType::Action) {
         const double radius = std::min(16.0, std::min(r.width, r.height) * 0.35);
-        doc.RoundedRectangle(corner, r.width, r.height, radius, tikz_shape(nord::SurfaceContainer, nord::Primary, 1.3));
-        doc.Text(center, name, tikz_hex(nord::OnSurface), {}, tikz::Anchor::Center);
+        doc.RoundedRectangle(corner, r.width, r.height, radius, tikz_shape(tok().SurfaceContainer, tok().Primary, 1.3));
+        doc.Text(center, name, tikz_hex(tok().OnSurface), {}, tikz::Anchor::Center);
         return;
     }
 
@@ -756,15 +806,15 @@ void tikz_object(tikz::Document& doc, const DiagramObject& dobj, Repository& rep
     doc.RoundedRectangle(corner, r.width, r.height, m3::CornerRadius, tikz_shape(style.body, style.accent));
 
     const double headerH = stereotype.empty() ? m3::HeaderH : m3::HeaderStereoH;
-    doc.Line({r.x, r.y + headerH}, {r.x + r.width, r.y + headerH}, tikz_line(nord::Secondary, 1.2));
+    doc.Line({r.x, r.y + headerH}, {r.x + r.width, r.y + headerH}, tikz_line(tok().Secondary, 1.2));
 
     double top = r.y + (stereotype.empty() ? 9.0 : 3.0);
     if (!stereotype.empty()) {
         doc.Text({center.x, top}, "<<" + stereotype + ">>",
-                 tikz_hex(type == ObjectType::Class ? nord::Primary : style.accent), {}, tikz::Anchor::North);
+                 tikz_hex(type == ObjectType::Class ? tok().Primary : style.accent), {}, tikz::Anchor::North);
         top += 18.0;
     }
-    doc.Text({center.x, top}, name, tikz_hex(nord::OnSurface), tikz::TextFormat{true, false, false, false},
+    doc.Text({center.x, top}, name, tikz_hex(tok().OnSurface), tikz::TextFormat{true, false, false, false},
              tikz::Anchor::North);
 
     // Attribute and method compartments on the 4 px grid
@@ -776,19 +826,19 @@ void tikz_object(tikz::Document& doc, const DiagramObject& dobj, Repository& rep
         for (size_t i = 0; i < attrs.size() && y + m3::LineH <= bottom; ++i) {
             auto attr = attrs.GetAt(static_cast<short>(i));
             if (!attr) continue;
-            tikz_feature(doc, r, y, attr->GetVisibility(), attr->GetName(), attr->GetType(), nord::OnSurfaceVariant);
+            tikz_feature(doc, r, y, attr->GetVisibility(), attr->GetName(), attr->GetType(), tok().OnSurfaceVariant);
             y += m3::LineH;
         }
         if (attrs.size() > 0) y += m3::PadY;
 
         const auto& methods = elem->GetMethods();
         if (methods.size() > 0 && y + m3::PadY + m3::LineH <= bottom) {
-            doc.Line({r.x, y}, {r.x + r.width, y}, tikz_line(nord::OutlineVariant));
+            doc.Line({r.x, y}, {r.x + r.width, y}, tikz_line(tok().OutlineVariant));
             y += m3::PadY;
             for (size_t i = 0; i < methods.size() && y + m3::LineH <= bottom; ++i) {
                 auto meth = methods.GetAt(static_cast<short>(i));
                 if (!meth) continue;
-                tikz_feature(doc, r, y, meth->GetVisibility(), meth->GetName() + "()", meth->GetReturnType(), nord::OnSurface);
+                tikz_feature(doc, r, y, meth->GetVisibility(), meth->GetName() + "()", meth->GetReturnType(), tok().OnSurface);
                 y += m3::LineH;
             }
         }
@@ -810,7 +860,7 @@ void tikz_connector(tikz::Document& doc, const DiagramLink& dlink, Repository& r
     }
     if (screen_pts.size() < 2) return;
 
-    tikz::Style style = tikz_line(nord::Secondary, 1.5);
+    tikz::Style style = tikz_line(tok().Secondary, 1.5);
     tikz_connector_style(*conn, style);
     const bool isSeqMsg = (diag && diag->GetType() == DiagramType::Sequence && conn->GetType() == ConnectorType::Message);
     if (isSeqMsg) {
@@ -831,7 +881,7 @@ void tikz_connector(tikz::Document& doc, const DiagramLink& dlink, Repository& r
             ? tikz::Point{screen_pts[1].x + 8.0, (screen_pts[1].y + screen_pts[2].y) / 2.0}
             : tikz::Point{(screen_pts[0].x + screen_pts[1].x) / 2.0,
                           (screen_pts[0].y + screen_pts[1].y) / 2.0 - 6.0};
-        doc.Text(mid, label, tikz_hex(nord::OnSurfaceVariant), {},
+        doc.Text(mid, label, tikz_hex(tok().OnSurfaceVariant), {},
                  (isSeqMsg && screen_pts.size() == 4) ? tikz::Anchor::TopLeft : tikz::Anchor::Center);
     }
 }
@@ -842,6 +892,7 @@ DiagramRenderer::DiagramRenderer() = default;
 DiagramRenderer::~DiagramRenderer() = default;
 
 std::string DiagramRenderer::RenderToSVG(const Diagram& diagram, Repository& repo) {
+    const TokenScope theme(m_theme);
     std::vector<std::shared_ptr<DiagramObject>> objects;
     for (size_t i = 0; i < diagram.GetDiagramObjects().size(); ++i) {
         objects.push_back(diagram.GetDiagramObjects().GetAt(static_cast<short>(i)));
@@ -867,34 +918,34 @@ std::string DiagramRenderer::RenderToSVG(const Diagram& diagram, Repository& rep
     // Defs: UML markers in Nord Frost, M3 elevation-1 shadow, Gemini header gradient
     svg << "<defs>\n"
         << "  <marker id=\"generalization\" markerWidth=\"12\" markerHeight=\"12\" refX=\"12\" refY=\"6\" orient=\"auto\">\n"
-        << "    <polygon points=\"0 0, 12 6, 0 12\" fill=\"" << nord::SurfaceLowest << "\" stroke=\"" << nord::Secondary << "\" stroke-width=\"1.5\" />\n"
+        << "    <polygon points=\"0 0, 12 6, 0 12\" fill=\"" << tok().SurfaceLowest << "\" stroke=\"" << tok().Secondary << "\" stroke-width=\"1.5\" />\n"
         << "  </marker>\n"
         << "  <marker id=\"arrow\" markerWidth=\"10\" markerHeight=\"10\" refX=\"10\" refY=\"5\" orient=\"auto\">\n"
-        << "    <path d=\"M0,0 L10,5 L0,10\" fill=\"none\" stroke=\"" << nord::Secondary << "\" stroke-width=\"1.5\" />\n"
+        << "    <path d=\"M0,0 L10,5 L0,10\" fill=\"none\" stroke=\"" << tok().Secondary << "\" stroke-width=\"1.5\" />\n"
         << "  </marker>\n"
         << "  <marker id=\"arrow-filled\" markerWidth=\"11\" markerHeight=\"10\" refX=\"10\" refY=\"5\" orient=\"auto\">\n"
-        << "    <polygon points=\"0 0, 10 5, 0 10\" fill=\"" << nord::OnSurfaceVariant << "\" />\n"
+        << "    <polygon points=\"0 0, 10 5, 0 10\" fill=\"" << tok().OnSurfaceVariant << "\" />\n"
         << "  </marker>\n"
         << "  <marker id=\"composition\" markerWidth=\"16\" markerHeight=\"10\" refX=\"16\" refY=\"5\" orient=\"auto\">\n"
-        << "    <polygon points=\"0 5, 8 0, 16 5, 8 10\" fill=\"" << nord::Secondary << "\" stroke=\"" << nord::Secondary << "\" stroke-width=\"1\" />\n"
+        << "    <polygon points=\"0 5, 8 0, 16 5, 8 10\" fill=\"" << tok().Secondary << "\" stroke=\"" << tok().Secondary << "\" stroke-width=\"1\" />\n"
         << "  </marker>\n"
         << "  <marker id=\"aggregation\" markerWidth=\"16\" markerHeight=\"10\" refX=\"16\" refY=\"5\" orient=\"auto\">\n"
-        << "    <polygon points=\"0 5, 8 0, 16 5, 8 10\" fill=\"" << nord::SurfaceLowest << "\" stroke=\"" << nord::Secondary << "\" stroke-width=\"1.5\" />\n"
+        << "    <polygon points=\"0 5, 8 0, 16 5, 8 10\" fill=\"" << tok().SurfaceLowest << "\" stroke=\"" << tok().Secondary << "\" stroke-width=\"1.5\" />\n"
         << "  </marker>\n"
         << "  <filter id=\"drop-shadow\" x=\"-5%\" y=\"-5%\" width=\"115%\" height=\"120%\">\n"
-        << "    <feDropShadow dx=\"0\" dy=\"3\" stdDeviation=\"3\" flood-color=\"#0F1218\" flood-opacity=\"0.43\" />\n"
+        << "    <feDropShadow dx=\"0\" dy=\"3\" stdDeviation=\"3\" flood-color=\"" << tok().ShadowColor << "\" flood-opacity=\"" << tok().ShadowOpacity << "\" />\n"
         << "  </filter>\n"
         << "  <linearGradient id=\"m3-header\" x1=\"0\" y1=\"0\" x2=\"1\" y2=\"1\">\n"
-        << "    <stop offset=\"0\" stop-color=\"" << nord::SurfaceHigh << "\" /><stop offset=\"1\" stop-color=\"" << nord::HeaderEnd << "\" />\n"
+        << "    <stop offset=\"0\" stop-color=\"" << tok().SurfaceHigh << "\" /><stop offset=\"1\" stop-color=\"" << tok().HeaderEnd << "\" />\n"
         << "  </linearGradient>\n"
         << "</defs>\n\n";
 
     // Background: M3 surface-container-lowest
     // (absolute size: SVG Tiny viewers such as QtSvg read "100%" as 100 user units)
-    svg << "<rect x=\"0\" y=\"0\" width=\"" << width << "\" height=\"" << height << "\" fill=\"" << nord::SurfaceLowest << "\" />\n";
+    svg << "<rect x=\"0\" y=\"0\" width=\"" << width << "\" height=\"" << height << "\" fill=\"" << tok().SurfaceLowest << "\" />\n";
 
     // Diagram title: M3 headline medium
-    svg << "<text x=\"20\" y=\"36\" font-family=\"" << SansFamily << "\" font-size=\"24\" font-weight=\"600\" letter-spacing=\"-0.2\" fill=\"" << nord::OnSurfaceVariant << "\">"
+    svg << "<text x=\"20\" y=\"36\" font-family=\"" << SansFamily << "\" font-size=\"24\" font-weight=\"600\" letter-spacing=\"-0.2\" fill=\"" << tok().OnSurfaceVariant << "\">"
         << utils::escape_xml(diagram.GetName()) << " (" << to_string(diagram.GetType()) << ")</text>\n";
 
     // Sort elements by EA Z-order (containers & higher Sequence first, frontmost last)
@@ -919,17 +970,17 @@ std::string DiagramRenderer::RenderToSVG(const Diagram& diagram, Repository& rep
             const double tag_w = std::max(44.0, static_cast<double>(op.size()) * 9.0 + 18.0);
             constexpr double tag_h = 22.0;
             svg << "<rect x=\"" << r.x << "\" y=\"" << r.y << "\" width=\"" << r.width << "\" height=\"" << r.height
-                << "\" fill=\"" << nord::Primary << "\" fill-opacity=\"0.06\" stroke=\"" << nord::Secondary
+                << "\" fill=\"" << tok().Primary << "\" fill-opacity=\"0.06\" stroke=\"" << tok().Secondary
                 << "\" stroke-width=\"1.3\" />\n"
                 << "<polygon points=\"" << r.x << "," << r.y << " " << (r.x + tag_w) << "," << r.y << " "
                 << (r.x + tag_w) << "," << (r.y + tag_h - 6.0) << " " << (r.x + tag_w - 6.0) << "," << (r.y + tag_h)
-                << " " << r.x << "," << (r.y + tag_h) << "\" fill=\"" << nord::SurfaceContainer << "\" stroke=\""
-                << nord::Secondary << "\" stroke-width=\"1.2\" />\n"
+                << " " << r.x << "," << (r.y + tag_h) << "\" fill=\"" << tok().SurfaceContainer << "\" stroke=\""
+                << tok().Secondary << "\" stroke-width=\"1.2\" />\n"
                 << "<text x=\"" << (r.x + 8.0) << "\" y=\"" << (r.y + 15.0) << "\" font-family=\"" << SansFamily
-                << "\" font-size=\"11\" font-weight=\"700\" fill=\"" << nord::Primary << "\">" << utils::escape_xml(op) << "</text>\n";
+                << "\" font-size=\"11\" font-weight=\"700\" fill=\"" << tok().Primary << "\">" << utils::escape_xml(op) << "</text>\n";
             if (!title.empty()) {
                 svg << "<text x=\"" << (r.x + 10.0) << "\" y=\"" << (r.y + tag_h + 15.0) << "\" font-family=\"" << SansFamily
-                    << "\" font-size=\"11\" fill=\"" << nord::OnSurfaceVariant << "\">[" << utils::escape_xml(title) << "]</text>\n";
+                    << "\" font-size=\"11\" fill=\"" << tok().OnSurfaceVariant << "\">[" << utils::escape_xml(title) << "]</text>\n";
             }
             continue;
         }
@@ -945,7 +996,7 @@ std::string DiagramRenderer::RenderToSVG(const Diagram& diagram, Repository& rep
 
             // Dashed vertical lifeline
             svg << "<line x1=\"" << cx << "\" y1=\"" << (r.y + hh) << "\" x2=\"" << cx << "\" y2=\"" << (r.y + r.height)
-                << "\" stroke=\"" << nord::OnSurfaceVariant << "\" stroke-opacity=\"0.65\" stroke-width=\"1.3\" stroke-dasharray=\"6,4\" />\n";
+                << "\" stroke=\"" << tok().OnSurfaceVariant << "\" stroke-opacity=\"0.65\" stroke-width=\"1.3\" stroke-dasharray=\"6,4\" />\n";
 
             // Activation bars
             if (auto it = seq_activations.find(obj->GetElementID()); it != seq_activations.end()) {
@@ -955,27 +1006,27 @@ std::string DiagramRenderer::RenderToSVG(const Diagram& diagram, Repository& rep
                     if (bottom > top) {
                         const double ax = cx - 6.0 + a.depth * 6.0;
                         svg << "<rect x=\"" << ax << "\" y=\"" << top << "\" width=\"12\" height=\"" << (bottom - top)
-                            << "\" rx=\"2\" fill=\"" << nord::SurfaceHigh << "\" stroke=\"" << nord::Primary
+                            << "\" rx=\"2\" fill=\"" << tok().SurfaceHigh << "\" stroke=\"" << tok().Primary
                             << "\" stroke-width=\"1.1\" />\n";
                     }
                 }
             }
 
             if (is_actor) {
-                svg_actor(svg, {head_x, r.y, head_w, hh}, name, nord::Primary);
+                svg_actor(svg, {head_x, r.y, head_w, hh}, name, tok().Primary);
             } else {
                 svg << "<rect x=\"" << head_x << "\" y=\"" << r.y << "\" width=\"" << head_w << "\" height=\"" << hh
-                    << "\" rx=\"8\" ry=\"8\" fill=\"" << nord::SurfaceHigh << "\" stroke=\"" << nord::Primary
+                    << "\" rx=\"8\" ry=\"8\" fill=\"" << tok().SurfaceHigh << "\" stroke=\"" << tok().Primary
                     << "\" stroke-width=\"1.4\" filter=\"url(#drop-shadow)\" />\n";
                 double ty = r.y + (stereo.empty() ? (hh / 2.0 + 4.5) : (hh / 2.0 + 9.0));
                 if (!stereo.empty()) {
                     svg << "<text x=\"" << cx << "\" y=\"" << (r.y + 15.0) << "\" font-family=\"" << SansFamily
-                        << "\" font-size=\"10\" text-anchor=\"middle\" fill=\"" << nord::Primary << "\">&#171;"
+                        << "\" font-size=\"10\" text-anchor=\"middle\" fill=\"" << tok().Primary << "\">&#171;"
                         << utils::escape_xml(stereo) << "&#187;</text>\n";
                 }
                 svg << "<text x=\"" << cx << "\" y=\"" << ty << "\" font-family=\"" << SansFamily
                     << "\" font-size=\"12\" font-weight=\"600\" text-decoration=\"underline\" text-anchor=\"middle\" fill=\""
-                    << nord::OnSurface << "\">" << utils::escape_xml(name) << "</text>\n";
+                    << tok().OnSurface << "\">" << utils::escape_xml(name) << "</text>\n";
             }
             continue;
         }
@@ -1009,7 +1060,7 @@ void DiagramRenderer::RenderSVGObject(std::ostringstream& svg, const DiagramObje
         svg << "<ellipse cx=\"" << cx << "\" cy=\"" << cy << "\" rx=\"" << (r.width / 2.0) << "\" ry=\"" << (r.height / 2.0) << "\" "
             << "fill=\"" << style.body << "\" stroke=\"" << style.accent << "\" stroke-width=\"1\" filter=\"url(#drop-shadow)\" />\n";
         svg << "<text x=\"" << cx << "\" y=\"" << (cy + 5) << "\" font-family=\"" << SansFamily << "\" font-size=\"13\" font-weight=\"500\" "
-            << "text-anchor=\"middle\" fill=\"" << nord::OnSurface << "\">" << utils::escape_xml(name) << "</text>\n";
+            << "text-anchor=\"middle\" fill=\"" << tok().OnSurface << "\">" << utils::escape_xml(name) << "</text>\n";
         return;
     }
 
@@ -1026,28 +1077,28 @@ void DiagramRenderer::RenderSVGObject(std::ostringstream& svg, const DiagramObje
             << (r.x + r.width - Fold) << " " << r.y << ", "
             << (r.x + r.width - Fold) << " " << (r.y + Fold) << ", "
             << (r.x + r.width) << " " << (r.y + Fold) << "\" "
-            << "fill=\"" << nord::SurfaceHigh << "\" stroke=\"" << style.accent << "\" stroke-width=\"1\" />\n";
+            << "fill=\"" << tok().SurfaceHigh << "\" stroke=\"" << style.accent << "\" stroke-width=\"1\" />\n";
 
         svg_note_text(svg, r, elem ? elem->GetNotes() : name, Fold);
         return;
     }
 
     if (type == ObjectType::Actor) {
-        svg_actor(svg, r, name, nord::Success);
+        svg_actor(svg, r, name, tok().Success);
         return;
     }
 
     if (type == ObjectType::ActivityPartition || type == ObjectType::Boundary) {
         const double header_h = (type == ObjectType::ActivityPartition) ? std::min(26.0, r.height) : 0.0;
         svg << "<rect x=\"" << r.x << "\" y=\"" << r.y << "\" width=\"" << r.width << "\" height=\"" << r.height
-            << "\" rx=\"8\" ry=\"8\" fill=\"" << nord::SurfaceContainer << "\" fill-opacity=\"0.18\" stroke=\""
-            << nord::Secondary << "\" stroke-width=\"1.3\" />\n";
+            << "\" rx=\"8\" ry=\"8\" fill=\"" << tok().SurfaceContainer << "\" fill-opacity=\"0.18\" stroke=\""
+            << tok().Secondary << "\" stroke-width=\"1.3\" />\n";
         if (header_h > 0.0) {
             svg << "<line x1=\"" << r.x << "\" y1=\"" << (r.y + header_h) << "\" x2=\"" << (r.x + r.width)
-                << "\" y2=\"" << (r.y + header_h) << "\" stroke=\"" << nord::Secondary << "\" stroke-width=\"1.2\" />\n";
+                << "\" y2=\"" << (r.y + header_h) << "\" stroke=\"" << tok().Secondary << "\" stroke-width=\"1.2\" />\n";
         }
         svg << "<text x=\"" << (r.x + r.width / 2.0) << "\" y=\"" << (r.y + 18.0) << "\" font-family=\"" << SansFamily
-            << "\" font-size=\"13\" font-weight=\"600\" text-anchor=\"middle\" fill=\"" << nord::OnSurface << "\">"
+            << "\" font-size=\"13\" font-weight=\"600\" text-anchor=\"middle\" fill=\"" << tok().OnSurface << "\">"
             << utils::escape_xml(name) << "</text>\n";
         return;
     }
@@ -1057,16 +1108,16 @@ void DiagramRenderer::RenderSVGObject(std::ostringstream& svg, const DiagramObje
         const double cx = r.x + r.width / 2.0, cy = r.y + r.height / 2.0;
         if (type == ObjectType::InitialNode) {
             svg << "<circle cx=\"" << cx << "\" cy=\"" << cy << "\" r=\"" << (d / 2.0)
-                << "\" fill=\"" << nord::OnSurface << "\" stroke=\"" << nord::Primary << "\" stroke-width=\"1.5\" />\n";
+                << "\" fill=\"" << tok().OnSurface << "\" stroke=\"" << tok().Primary << "\" stroke-width=\"1.5\" />\n";
         } else {
             svg << "<circle cx=\"" << cx << "\" cy=\"" << cy << "\" r=\"" << (d / 2.0)
-                << "\" fill=\"" << nord::SurfaceLowest << "\" stroke=\"" << nord::OnSurface << "\" stroke-width=\"1.8\" />\n"
+                << "\" fill=\"" << tok().SurfaceLowest << "\" stroke=\"" << tok().OnSurface << "\" stroke-width=\"1.8\" />\n"
                 << "<circle cx=\"" << cx << "\" cy=\"" << cy << "\" r=\"" << (d * 0.3)
-                << "\" fill=\"" << nord::OnSurface << "\" />\n";
+                << "\" fill=\"" << tok().OnSurface << "\" />\n";
         }
         if (!name.empty()) {
             svg << "<text x=\"" << cx << "\" y=\"" << (r.y + r.height + 14.0) << "\" font-family=\"" << SansFamily
-                << "\" font-size=\"11\" text-anchor=\"middle\" fill=\"" << nord::OnSurface << "\">"
+                << "\" font-size=\"11\" text-anchor=\"middle\" fill=\"" << tok().OnSurface << "\">"
                 << utils::escape_xml(name) << "</text>\n";
         }
         return;
@@ -1076,15 +1127,15 @@ void DiagramRenderer::RenderSVGObject(std::ostringstream& svg, const DiagramObje
         const double cx = r.x + r.width / 2.0, cy = r.y + r.height / 2.0;
         svg << "<polygon points=\"" << cx << "," << r.y << " " << (r.x + r.width) << "," << cy << " "
             << cx << "," << (r.y + r.height) << " " << r.x << "," << cy << "\" fill=\""
-            << nord::SurfaceContainer << "\" stroke=\"" << nord::Warning << "\" stroke-width=\"1.5\" />\n";
+            << tok().SurfaceContainer << "\" stroke=\"" << tok().Warning << "\" stroke-width=\"1.5\" />\n";
         return;
     }
 
     if (type == ObjectType::Action || type == ObjectType::Activity || type == ObjectType::ExceptionHandler) {
         const double rad = std::min(16.0, std::min(r.width, r.height) * 0.35);
-        const char* stroke = (type == ObjectType::ExceptionHandler) ? nord::Warning : nord::Primary;
+        const char* stroke = (type == ObjectType::ExceptionHandler) ? tok().Warning : tok().Primary;
         svg << "<rect x=\"" << r.x << "\" y=\"" << r.y << "\" width=\"" << r.width << "\" height=\"" << r.height
-            << "\" rx=\"" << rad << "\" ry=\"" << rad << "\" fill=\"" << nord::SurfaceContainer
+            << "\" rx=\"" << rad << "\" ry=\"" << rad << "\" fill=\"" << tok().SurfaceContainer
             << "\" stroke=\"" << stroke << "\" stroke-width=\"1.3\" />\n";
         const auto max_chars = static_cast<size_t>(std::max(1.0, (r.width - 12.0) / (10.0 * SansAdvanceEm)));
         const auto max_lines = static_cast<size_t>(std::max(1.0, (r.height - 8.0) / 13.0));
@@ -1094,7 +1145,7 @@ void DiagramRenderer::RenderSVGObject(std::ostringstream& svg, const DiagramObje
         for (const auto& line : lines) {
             svg << "<text x=\"" << (r.x + r.width / 2.0) << "\" y=\"" << y
                 << "\" font-family=\"" << SansFamily << "\" font-size=\"10\" text-anchor=\"middle\" fill=\""
-                << nord::OnSurface << "\">" << utils::escape_xml(line) << "</text>\n";
+                << tok().OnSurface << "\">" << utils::escape_xml(line) << "</text>\n";
             y += 13.0;
         }
         return;
@@ -1103,16 +1154,16 @@ void DiagramRenderer::RenderSVGObject(std::ostringstream& svg, const DiagramObje
     if (type == ObjectType::Node || type == ObjectType::Device || type == ObjectType::ExecutionEnvironment) {
         const double d = std::clamp(std::min(r.width, r.height) * 0.14, 10.0, 16.0);
         const double fw = std::max(16.0, r.width - d), fh = std::max(16.0, r.height - d);
-        const char* stroke = (type == ObjectType::Device) ? nord::Primary
-                             : (type == ObjectType::ExecutionEnvironment ? nord::Tertiary : nord::Secondary);
+        const char* stroke = (type == ObjectType::Device) ? tok().Primary
+                             : (type == ObjectType::ExecutionEnvironment ? tok().Tertiary : tok().Secondary);
         svg << "<polygon points=\"" << r.x << "," << (r.y + d) << " " << (r.x + d) << "," << r.y << " "
             << (r.x + r.width) << "," << r.y << " " << (r.x + fw) << "," << (r.y + d) << "\" fill=\""
-            << nord::SurfaceHigh << "\" stroke=\"" << stroke << "\" stroke-width=\"1.2\" />\n"
+            << tok().SurfaceHigh << "\" stroke=\"" << stroke << "\" stroke-width=\"1.2\" />\n"
             << "<polygon points=\"" << (r.x + fw) << "," << (r.y + d) << " " << (r.x + r.width) << "," << r.y << " "
             << (r.x + r.width) << "," << (r.y + fh) << " " << (r.x + fw) << "," << (r.y + r.height) << "\" fill=\""
-            << nord::Surface << "\" stroke=\"" << stroke << "\" stroke-width=\"1.2\" />\n"
+            << tok().Surface << "\" stroke=\"" << stroke << "\" stroke-width=\"1.2\" />\n"
             << "<rect x=\"" << r.x << "\" y=\"" << (r.y + d) << "\" width=\"" << fw << "\" height=\"" << fh
-            << "\" fill=\"" << nord::SurfaceContainer << "\" stroke=\"" << stroke << "\" stroke-width=\"1.2\" />\n";
+            << "\" fill=\"" << tok().SurfaceContainer << "\" stroke=\"" << stroke << "\" stroke-width=\"1.2\" />\n";
         std::string st = stereotype;
         if (st.empty()) {
             if (type == ObjectType::Device) st = "device";
@@ -1126,27 +1177,27 @@ void DiagramRenderer::RenderSVGObject(std::ostringstream& svg, const DiagramObje
             ty += 18.0;
         }
         svg << "<text x=\"" << (r.x + fw / 2.0) << "\" y=\"" << ty << "\" font-family=\"" << SansFamily
-            << "\" font-size=\"13\" font-weight=\"600\" text-anchor=\"middle\" fill=\"" << nord::OnSurface << "\">"
+            << "\" font-size=\"13\" font-weight=\"600\" text-anchor=\"middle\" fill=\"" << tok().OnSurface << "\">"
             << utils::escape_xml(name) << "</text>\n";
         return;
     }
 
     if (type == ObjectType::Artifact) {
         svg << "<rect x=\"" << r.x << "\" y=\"" << r.y << "\" width=\"" << r.width << "\" height=\"" << r.height
-            << "\" rx=\"8\" ry=\"8\" fill=\"" << nord::SurfaceContainer << "\" stroke=\"" << nord::Tertiary
+            << "\" rx=\"8\" ry=\"8\" fill=\"" << tok().SurfaceContainer << "\" stroke=\"" << tok().Tertiary
             << "\" stroke-width=\"1.2\" />\n";
         const double dx = r.x + r.width - 24.0, dy = r.y + 8.0;
         svg << "<polygon points=\"" << dx << "," << dy << " " << (dx + 9.0) << "," << dy << " "
             << (dx + 14.0) << "," << (dy + 5.0) << " " << (dx + 14.0) << "," << (dy + 18.0) << " "
-            << dx << "," << (dy + 18.0) << "\" fill=\"" << nord::SurfaceHigh << "\" stroke=\"" << nord::Tertiary
+            << dx << "," << (dy + 18.0) << "\" fill=\"" << tok().SurfaceHigh << "\" stroke=\"" << tok().Tertiary
             << "\" stroke-width=\"1\" />\n";
         const std::string st = stereotype.empty() ? "artifact" : stereotype;
         svg << "<text x=\"" << (r.x + (r.width - 18.0) / 2.0) << "\" y=\"" << (r.y + 20.0) << "\" font-family=\"" << SansFamily
-            << "\" font-size=\"11\" text-anchor=\"middle\" fill=\"" << nord::Tertiary << "\">&#171;"
+            << "\" font-size=\"11\" text-anchor=\"middle\" fill=\"" << tok().Tertiary << "\">&#171;"
             << utils::escape_xml(st) << "&#187;</text>\n"
             << "<text x=\"" << (r.x + (r.width - 18.0) / 2.0) << "\" y=\"" << (r.y + r.height / 2.0 + 8.0)
             << "\" font-family=\"" << SansFamily << "\" font-size=\"13\" font-weight=\"600\" text-anchor=\"middle\" fill=\""
-            << nord::OnSurface << "\">" << utils::escape_xml(name) << "</text>\n";
+            << tok().OnSurface << "\">" << utils::escape_xml(name) << "</text>\n";
         return;
     }
 
@@ -1154,8 +1205,8 @@ void DiagramRenderer::RenderSVGObject(std::ostringstream& svg, const DiagramObje
         const bool is_pin = (r.width <= 28.0 && r.height <= 28.0);
         svg << "<rect x=\"" << r.x << "\" y=\"" << r.y << "\" width=\"" << r.width << "\" height=\"" << r.height
             << "\" rx=\"" << (is_pin ? 2.0 : 5.0) << "\" ry=\"" << (is_pin ? 2.0 : 5.0) << "\" fill=\""
-            << (is_pin ? nord::SurfaceHigh : nord::SurfaceContainer) << "\" stroke=\""
-            << (is_pin ? nord::Warning : nord::Primary) << "\" stroke-width=\"1.3\" />\n";
+            << (is_pin ? tok().SurfaceHigh : tok().SurfaceContainer) << "\" stroke=\""
+            << (is_pin ? tok().Warning : tok().Primary) << "\" stroke-width=\"1.3\" />\n";
         return;
     }
 
@@ -1175,12 +1226,12 @@ void DiagramRenderer::RenderSVGObject(std::ostringstream& svg, const DiagramObje
     double baseline = r.y + (stereotype.empty() ? 23.0 : 17.0);
     if (!stereotype.empty()) {
         svg << "<text x=\"" << cx << "\" y=\"" << baseline << "\" font-family=\"" << SansFamily << "\" font-size=\"11\" font-weight=\"500\" letter-spacing=\"0.5\" "
-            << "text-anchor=\"middle\" fill=\"" << (type == ObjectType::Class ? nord::Primary : style.accent) << "\">&#171;"
+            << "text-anchor=\"middle\" fill=\"" << (type == ObjectType::Class ? tok().Primary : style.accent) << "\">&#171;"
             << utils::escape_xml(stereotype) << "&#187;</text>\n";
         baseline += 18.0;
     }
     svg << "<text x=\"" << cx << "\" y=\"" << baseline << "\" font-family=\"" << SansFamily << "\" font-size=\"14\" font-weight=\"600\" letter-spacing=\"0.15\" "
-        << "text-anchor=\"middle\" fill=\"" << nord::OnSurface << "\">" << utils::escape_xml(name) << "</text>\n";
+        << "text-anchor=\"middle\" fill=\"" << tok().OnSurface << "\">" << utils::escape_xml(name) << "</text>\n";
     svg_divider(svg, r, r.y + header_h);
 
     // Attribute and operation compartments on the 4 px grid
@@ -1192,7 +1243,7 @@ void DiagramRenderer::RenderSVGObject(std::ostringstream& svg, const DiagramObje
         for (size_t i = 0; i < attrs.size() && y + m3::LineH <= bottom; ++i) {
             auto attr = attrs.GetAt(static_cast<short>(i));
             if (!attr) continue;
-            svg_feature(svg, r, y, attr->GetVisibility(), attr->GetName(), attr->GetType(), nord::OnSurfaceVariant);
+            svg_feature(svg, r, y, attr->GetVisibility(), attr->GetName(), attr->GetType(), tok().OnSurfaceVariant);
             y += m3::LineH;
         }
         if (attrs.size() > 0) y += m3::PadY;
@@ -1204,7 +1255,7 @@ void DiagramRenderer::RenderSVGObject(std::ostringstream& svg, const DiagramObje
             for (size_t i = 0; i < methods.size() && y + m3::LineH <= bottom; ++i) {
                 auto meth = methods.GetAt(static_cast<short>(i));
                 if (!meth) continue;
-                svg_feature(svg, r, y, meth->GetVisibility(), meth->GetName() + "()", meth->GetReturnType(), nord::OnSurface);
+                svg_feature(svg, r, y, meth->GetVisibility(), meth->GetName() + "()", meth->GetReturnType(), tok().OnSurface);
                 y += m3::LineH;
             }
         }
@@ -1236,12 +1287,12 @@ void DiagramRenderer::RenderSVGConnector(std::ostringstream& svg, const DiagramL
     // Marker selection
     std::string marker_end = "";
     std::string stroke_dash = "";
-    std::string stroke_color = nord::Secondary;
+    std::string stroke_color = tok().Secondary;
     ConnectorType type = conn->GetType();
     const bool isSeqMsg = (diag && diag->GetType() == DiagramType::Sequence && type == ConnectorType::Message);
 
     if (isSeqMsg) {
-        stroke_color = nord::OnSurfaceVariant;
+        stroke_color = tok().OnSurfaceVariant;
         const auto sort = sequence::message_sort(*conn);
         if (sort == sequence::MessageSort::Reply || sort == sequence::MessageSort::Create) {
             stroke_dash = "stroke-dasharray=\"6,4\"";
@@ -1296,12 +1347,13 @@ void DiagramRenderer::RenderSVGConnector(std::ostringstream& svg, const DiagramL
             anchor = "start";
         }
         svg << "<text x=\"" << mid_x << "\" y=\"" << mid_y << "\" font-family=\"" << SansFamily << "\" font-size=\"11\" font-weight=\"500\" "
-            << "text-anchor=\"" << anchor << "\" fill=\"" << (isSeqMsg ? nord::OnSurface : nord::OnSurfaceVariant) << "\">"
+            << "text-anchor=\"" << anchor << "\" fill=\"" << (isSeqMsg ? tok().OnSurface : tok().OnSurfaceVariant) << "\">"
             << utils::escape_xml(label) << "</text>\n";
     }
 }
 
 std::string DiagramRenderer::RenderToTikZ(const Diagram& diagram, Repository& repo) {
+    const TokenScope theme(m_theme);
     std::vector<std::shared_ptr<DiagramObject>> objects;
     for (size_t i = 0; i < diagram.GetDiagramObjects().size(); ++i) {
         objects.push_back(diagram.GetDiagramObjects().GetAt(static_cast<short>(i)));
@@ -1323,10 +1375,10 @@ std::string DiagramRenderer::RenderToTikZ(const Diagram& diagram, Repository& re
     ea::tikz::Document doc;
     // Background: M3 surface-container-lowest, as in the SVG; without it the light Nord text is unreadable on paper
     ea::tikz::Style background;
-    background.fill = tikz_hex(nord::SurfaceLowest);
+    background.fill = tikz_hex(tok().SurfaceLowest);
     doc.Rectangle({0.0, 0.0}, coords.GetCanvasWidth(), coords.GetCanvasHeight(), background);
     doc.Text({20.0, 20.0}, diagram.GetName() + " (" + to_string(diagram.GetType()) + ")",
-             tikz_hex(nord::OnSurfaceVariant), ea::tikz::TextFormat{true, false, false, false});
+             tikz_hex(tok().OnSurfaceVariant), ea::tikz::TextFormat{true, false, false, false});
 
     const ActivationMap seq_activations = collect_sequence_activations(diagram, repo);
     const bool is_seq = (diagram.GetType() == DiagramType::Sequence);
@@ -1358,11 +1410,14 @@ bool DiagramRenderer::RenderToSVGFile(const Diagram& diagram, Repository& repo, 
 }
 
 bool DiagramRenderer::RenderToPNGFile(const Diagram& diagram, Repository& repo, const std::string& output_path) {
+    const TokenScope theme(m_theme);
     std::vector<std::shared_ptr<DiagramObject>> objects;
+    objects.reserve(diagram.GetDiagramObjects().size());
     for (size_t i = 0; i < diagram.GetDiagramObjects().size(); ++i) {
         objects.push_back(diagram.GetDiagramObjects().GetAt(static_cast<short>(i)));
     }
     std::vector<std::shared_ptr<DiagramLink>> links;
+    links.reserve(diagram.GetDiagramLinks().size());
     for (size_t i = 0; i < diagram.GetDiagramLinks().size(); ++i) {
         links.push_back(diagram.GetDiagramLinks().GetAt(static_cast<short>(i)));
     }
@@ -1373,17 +1428,22 @@ bool DiagramRenderer::RenderToPNGFile(const Diagram& diagram, Repository& repo, 
     int width = static_cast<int>(std::ceil(coords.GetCanvasWidth()));
     int height = static_cast<int>(std::ceil(coords.GetCanvasHeight()));
 
-    cairo_surface_t* surface = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, width, height);
-    cairo_t* cr = cairo_create(surface);
+    // RAII owners: the Cairo context and surface are released even if drawing throws.
+    // Declaration order matters: the context (declared last) is destroyed before its surface.
+    const std::unique_ptr<cairo_surface_t, decltype(&cairo_surface_destroy)> surfaceOwner(
+        cairo_image_surface_create(CAIRO_FORMAT_ARGB32, width, height), &cairo_surface_destroy);
+    const std::unique_ptr<cairo_t, decltype(&cairo_destroy)> crOwner(cairo_create(surfaceOwner.get()), &cairo_destroy);
+    cairo_surface_t* const surface = surfaceOwner.get();
+    cairo_t* const cr = crOwner.get();
 
     // Background: M3 surface-container-lowest
-    cairo_hex(cr, nord::SurfaceLowest);
+    cairo_hex(cr, tok().SurfaceLowest);
     cairo_paint(cr);
 
     // Title: headline medium
     cairo_select_font_face(cr, "Sans", CAIRO_FONT_SLANT_NORMAL, CAIRO_FONT_WEIGHT_BOLD);
     cairo_set_font_size(cr, 24.0);
-    cairo_hex(cr, nord::OnSurfaceVariant);
+    cairo_hex(cr, tok().OnSurfaceVariant);
     cairo_move_to(cr, 20.0, 36.0);
     cairo_show_text(cr, diagram.GetName().c_str());
 
@@ -1410,9 +1470,9 @@ bool DiagramRenderer::RenderToPNGFile(const Diagram& diagram, Repository& repo, 
             const std::string op = (otype == ObjectType::InteractionOccurrence)
                 ? "ref" : sequence::fragment_operator(elem ? elem->GetNType() : 0);
             cairo_rectangle(cr, r.x, r.y, r.width, r.height);
-            cairo_hex_alpha(cr, nord::Primary, 0.06);
+            cairo_hex_alpha(cr, tok().Primary, 0.06);
             cairo_fill_preserve(cr);
-            cairo_hex(cr, nord::Secondary);
+            cairo_hex(cr, tok().Secondary);
             cairo_set_line_width(cr, 1.3);
             cairo_stroke(cr);
 
@@ -1424,21 +1484,21 @@ bool DiagramRenderer::RenderToPNGFile(const Diagram& diagram, Repository& repo, 
             cairo_line_to(cr, r.x + tag_w - 6.0, r.y + tag_h);
             cairo_line_to(cr, r.x, r.y + tag_h);
             cairo_close_path(cr);
-            cairo_hex(cr, nord::SurfaceContainer);
+            cairo_hex(cr, tok().SurfaceContainer);
             cairo_fill_preserve(cr);
-            cairo_hex(cr, nord::Secondary);
+            cairo_hex(cr, tok().Secondary);
             cairo_stroke(cr);
 
             cairo_select_font_face(cr, "Sans", CAIRO_FONT_SLANT_NORMAL, CAIRO_FONT_WEIGHT_BOLD);
             cairo_set_font_size(cr, 11.0);
-            cairo_hex(cr, nord::Primary);
+            cairo_hex(cr, tok().Primary);
             cairo_move_to(cr, r.x + 8.0, r.y + 15.0);
             cairo_show_text(cr, op.c_str());
 
             if (!name.empty()) {
                 const std::string guard = "[" + name + "]";
                 cairo_select_font_face(cr, "Sans", CAIRO_FONT_SLANT_NORMAL, CAIRO_FONT_WEIGHT_NORMAL);
-                cairo_hex(cr, nord::OnSurfaceVariant);
+                cairo_hex(cr, tok().OnSurfaceVariant);
                 cairo_move_to(cr, r.x + 10.0, r.y + tag_h + 15.0);
                 cairo_show_text(cr, guard.c_str());
             }
@@ -1461,7 +1521,7 @@ bool DiagramRenderer::RenderToPNGFile(const Diagram& diagram, Repository& repo, 
             cairo_save(cr);
             const double dashes[] = {6.0, 4.0};
             cairo_set_dash(cr, dashes, 2, 0.0);
-            cairo_hex_alpha(cr, nord::OnSurfaceVariant, 0.70);
+            cairo_hex_alpha(cr, tok().OnSurfaceVariant, 0.70);
             cairo_set_line_width(cr, 1.3);
             cairo_move_to(cr, cx, r.y + hh);
             cairo_line_to(cr, cx, r.y + r.height);
@@ -1476,9 +1536,9 @@ bool DiagramRenderer::RenderToPNGFile(const Diagram& diagram, Repository& repo, 
                     if (bottom > top) {
                         const double ax = cx - 6.0 + a.depth * 6.0;
                         cairo_rounded_rect(cr, ax, top, 12.0, bottom - top, 2.0);
-                        cairo_hex(cr, nord::SurfaceHigh);
+                        cairo_hex(cr, tok().SurfaceHigh);
                         cairo_fill_preserve(cr);
-                        cairo_hex(cr, nord::Primary);
+                        cairo_hex(cr, tok().Primary);
                         cairo_set_line_width(cr, 1.1);
                         cairo_stroke(cr);
                     }
@@ -1489,7 +1549,7 @@ bool DiagramRenderer::RenderToPNGFile(const Diagram& diagram, Repository& repo, 
                 // Stick figure + bold label below feet
                 const double head_r = 7.0;
                 const double head_cy = r.y + 10.0;
-                cairo_hex(cr, nord::Primary);
+                cairo_hex(cr, tok().Primary);
                 cairo_set_line_width(cr, 2.0);
                 cairo_new_sub_path(cr);
                 cairo_arc(cr, cx, head_cy, head_r, 0.0, 2.0 * std::numbers::pi);
@@ -1503,29 +1563,29 @@ bool DiagramRenderer::RenderToPNGFile(const Diagram& diagram, Repository& repo, 
                 cairo_move_to(cr, cx, head_cy + 24.0);
                 cairo_line_to(cr, cx + 9.0, head_cy + 36.0);
                 cairo_stroke(cr);
-                cairo_draw_wrapped_centered(cr, {head_x, r.y + 48.0, head_w, 24.0}, name, 11.5, nord::OnSurface);
+                cairo_draw_wrapped_centered(cr, {head_x, r.y + 48.0, head_w, 24.0}, name, 11.5, tok().OnSurface);
             } else {
                 cairo_rounded_rect(cr, head_x, r.y, head_w, hh, 8.0);
-                cairo_hex(cr, nord::SurfaceHigh);
+                cairo_hex(cr, tok().SurfaceHigh);
                 cairo_fill_preserve(cr);
-                cairo_hex(cr, nord::Primary);
+                cairo_hex(cr, tok().Primary);
                 cairo_set_line_width(cr, 1.4);
                 cairo_stroke(cr);
-                cairo_draw_wrapped_centered(cr, {head_x, r.y, head_w, hh}, name, 12.0, nord::OnSurface);
+                cairo_draw_wrapped_centered(cr, {head_x, r.y, head_w, hh}, name, 12.0, tok().OnSurface);
             }
             continue;
         }
 
         if (otype == ObjectType::ActivityPartition || otype == ObjectType::Boundary) {
             cairo_rounded_rect(cr, r.x, r.y, r.width, r.height, 8.0);
-            cairo_hex_alpha(cr, nord::SurfaceContainer, 0.18);
+            cairo_hex_alpha(cr, tok().SurfaceContainer, 0.18);
             cairo_fill_preserve(cr);
-            cairo_hex(cr, nord::Secondary);
+            cairo_hex(cr, tok().Secondary);
             cairo_set_line_width(cr, 1.3);
             cairo_stroke(cr);
             cairo_select_font_face(cr, "Sans", CAIRO_FONT_SLANT_NORMAL, CAIRO_FONT_WEIGHT_BOLD);
             cairo_set_font_size(cr, 13.0);
-            cairo_hex(cr, nord::OnSurface);
+            cairo_hex(cr, tok().OnSurface);
             cairo_text_extents_t ext;
             cairo_text_extents(cr, name.c_str(), &ext);
             cairo_move_to(cr, r.x + (r.width - ext.width) / 2.0, r.y + 18.0);
@@ -1539,12 +1599,12 @@ bool DiagramRenderer::RenderToPNGFile(const Diagram& diagram, Repository& repo, 
             cairo_new_sub_path(cr);
             cairo_arc(cr, cx, cy, d / 2.0, 0, 2 * std::numbers::pi);
             if (otype == ObjectType::InitialNode) {
-                cairo_hex(cr, nord::OnSurface);
+                cairo_hex(cr, tok().OnSurface);
                 cairo_fill(cr);
             } else {
-                cairo_hex(cr, nord::SurfaceLowest);
+                cairo_hex(cr, tok().SurfaceLowest);
                 cairo_fill_preserve(cr);
-                cairo_hex(cr, nord::OnSurface);
+                cairo_hex(cr, tok().OnSurface);
                 cairo_set_line_width(cr, 1.8);
                 cairo_stroke(cr);
                 cairo_new_sub_path(cr);
@@ -1561,9 +1621,9 @@ bool DiagramRenderer::RenderToPNGFile(const Diagram& diagram, Repository& repo, 
             cairo_line_to(cr, cx, r.y + r.height);
             cairo_line_to(cr, r.x, cy);
             cairo_close_path(cr);
-            cairo_hex(cr, nord::SurfaceContainer);
+            cairo_hex(cr, tok().SurfaceContainer);
             cairo_fill_preserve(cr);
-            cairo_hex(cr, nord::Warning);
+            cairo_hex(cr, tok().Warning);
             cairo_set_line_width(cr, 1.5);
             cairo_stroke(cr);
             continue;
@@ -1574,20 +1634,20 @@ bool DiagramRenderer::RenderToPNGFile(const Diagram& diagram, Repository& repo, 
             const double rad = std::min(16.0, std::min(r.width, r.height) * 0.35);
             cairo_rounded_rect(cr, r.x, r.y, r.width, r.height, rad);
             if (is_container) {
-                cairo_hex_alpha(cr, nord::SurfaceContainer, 0.28);
+                cairo_hex_alpha(cr, tok().SurfaceContainer, 0.28);
                 cairo_fill_preserve(cr);
-                cairo_hex(cr, nord::Primary);
+                cairo_hex(cr, tok().Primary);
                 cairo_set_line_width(cr, 1.3);
                 cairo_stroke(cr);
                 cairo_draw_wrapped_centered(cr, {r.x, r.y + 2.0, r.width, std::min(28.0, r.height * 0.30)},
-                                            name, 10.0, nord::OnSurface);
+                                            name, 10.0, tok().OnSurface);
             } else {
-                cairo_hex(cr, nord::SurfaceContainer);
+                cairo_hex(cr, tok().SurfaceContainer);
                 cairo_fill_preserve(cr);
-                cairo_hex(cr, otype == ObjectType::ExceptionHandler ? nord::Warning : nord::Primary);
+                cairo_hex(cr, otype == ObjectType::ExceptionHandler ? tok().Warning : tok().Primary);
                 cairo_set_line_width(cr, 1.3);
                 cairo_stroke(cr);
-                cairo_draw_wrapped_centered(cr, r, name, 11.0, nord::OnSurface);
+                cairo_draw_wrapped_centered(cr, r, name, 11.0, tok().OnSurface);
             }
             continue;
         }
@@ -1595,15 +1655,15 @@ bool DiagramRenderer::RenderToPNGFile(const Diagram& diagram, Repository& repo, 
         if (otype == ObjectType::Node || otype == ObjectType::Device || otype == ObjectType::ExecutionEnvironment) {
             const double d = std::clamp(std::min(r.width, r.height) * 0.14, 10.0, 16.0);
             const double fw = std::max(16.0, r.width - d), fh = std::max(16.0, r.height - d);
-            const char* stroke = (otype == ObjectType::Device) ? nord::Primary
-                                 : (otype == ObjectType::ExecutionEnvironment ? nord::Tertiary : nord::Secondary);
+            const char* stroke = (otype == ObjectType::Device) ? tok().Primary
+                                 : (otype == ObjectType::ExecutionEnvironment ? tok().Tertiary : tok().Secondary);
             // Top 3D face
             cairo_move_to(cr, r.x, r.y + d);
             cairo_line_to(cr, r.x + d, r.y);
             cairo_line_to(cr, r.x + r.width, r.y);
             cairo_line_to(cr, r.x + fw, r.y + d);
             cairo_close_path(cr);
-            cairo_hex(cr, nord::SurfaceHigh);
+            cairo_hex(cr, tok().SurfaceHigh);
             cairo_fill_preserve(cr);
             cairo_hex(cr, stroke);
             cairo_set_line_width(cr, 1.2);
@@ -1614,25 +1674,25 @@ bool DiagramRenderer::RenderToPNGFile(const Diagram& diagram, Repository& repo, 
             cairo_line_to(cr, r.x + r.width, r.y + fh);
             cairo_line_to(cr, r.x + fw, r.y + r.height);
             cairo_close_path(cr);
-            cairo_hex(cr, nord::Surface);
+            cairo_hex(cr, tok().Surface);
             cairo_fill_preserve(cr);
             cairo_hex(cr, stroke);
             cairo_stroke(cr);
             // Front face
             cairo_rectangle(cr, r.x, r.y + d, fw, fh);
-            cairo_hex(cr, nord::SurfaceContainer);
+            cairo_hex(cr, tok().SurfaceContainer);
             cairo_fill_preserve(cr);
             cairo_hex(cr, stroke);
             cairo_stroke(cr);
-            cairo_draw_wrapped_centered(cr, {r.x, r.y + d + 4.0, fw, fh - 8.0}, name, 12.0, nord::OnSurface);
+            cairo_draw_wrapped_centered(cr, {r.x, r.y + d + 4.0, fw, fh - 8.0}, name, 12.0, tok().OnSurface);
             continue;
         }
 
         if (otype == ObjectType::Artifact) {
             cairo_rounded_rect(cr, r.x, r.y, r.width, r.height, 8.0);
-            cairo_hex(cr, nord::SurfaceContainer);
+            cairo_hex(cr, tok().SurfaceContainer);
             cairo_fill_preserve(cr);
-            cairo_hex(cr, nord::Tertiary);
+            cairo_hex(cr, tok().Tertiary);
             cairo_set_line_width(cr, 1.2);
             cairo_stroke(cr);
             const double dx = r.x + r.width - 22.0, dy = r.y + 8.0;
@@ -1642,23 +1702,23 @@ bool DiagramRenderer::RenderToPNGFile(const Diagram& diagram, Repository& repo, 
             cairo_line_to(cr, dx + 14.0, dy + 18.0);
             cairo_line_to(cr, dx, dy + 18.0);
             cairo_close_path(cr);
-            cairo_hex(cr, nord::SurfaceHigh);
+            cairo_hex(cr, tok().SurfaceHigh);
             cairo_fill_preserve(cr);
-            cairo_hex(cr, nord::Tertiary);
+            cairo_hex(cr, tok().Tertiary);
             cairo_stroke(cr);
-            cairo_draw_wrapped_centered(cr, {r.x + 6.0, r.y + 18.0, r.width - 26.0, r.height - 22.0}, name, 12.0, nord::OnSurface);
+            cairo_draw_wrapped_centered(cr, {r.x + 6.0, r.y + 18.0, r.width - 26.0, r.height - 22.0}, name, 12.0, tok().OnSurface);
             continue;
         }
 
         if (otype == ObjectType::ObjectNode) {
             const bool is_pin = (r.width <= 28.0 && r.height <= 28.0);
             cairo_rounded_rect(cr, r.x, r.y, r.width, r.height, is_pin ? 2.0 : 5.0);
-            cairo_hex(cr, is_pin ? nord::SurfaceHigh : nord::SurfaceContainer);
+            cairo_hex(cr, is_pin ? tok().SurfaceHigh : tok().SurfaceContainer);
             cairo_fill_preserve(cr);
-            cairo_hex(cr, is_pin ? nord::Warning : nord::Primary);
+            cairo_hex(cr, is_pin ? tok().Warning : tok().Primary);
             cairo_set_line_width(cr, 1.3);
             cairo_stroke(cr);
-            if (!is_pin) cairo_draw_wrapped_centered(cr, r, name, 10.0, nord::OnSurface);
+            if (!is_pin) cairo_draw_wrapped_centered(cr, r, name, 10.0, tok().OnSurface);
             continue;
         }
 
@@ -1676,7 +1736,7 @@ bool DiagramRenderer::RenderToPNGFile(const Diagram& diagram, Repository& repo, 
             cairo_stroke(cr);
             const double mx = r.width * 0.12, my = r.height * 0.10;
             cairo_draw_wrapped_centered(cr, {r.x + mx, r.y + my, r.width - 2.0 * mx, r.height - 2.0 * my},
-                                        name, 11.0, nord::OnSurface);
+                                        name, 11.0, tok().OnSurface);
             continue;
         }
 
@@ -1685,7 +1745,7 @@ bool DiagramRenderer::RenderToPNGFile(const Diagram& diagram, Repository& repo, 
         cairo_fill_preserve(cr);
         cairo_save(cr);
         cairo_clip(cr);
-        cairo_hex(cr, nord::SurfaceHigh);
+        cairo_hex(cr, tok().SurfaceHigh);
         cairo_rectangle(cr, r.x, r.y, r.width, m3::HeaderH);
         cairo_fill(cr);
         cairo_restore(cr);
@@ -1693,13 +1753,13 @@ bool DiagramRenderer::RenderToPNGFile(const Diagram& diagram, Repository& repo, 
         // Name: title medium
         cairo_select_font_face(cr, "Sans", CAIRO_FONT_SLANT_NORMAL, CAIRO_FONT_WEIGHT_BOLD);
         cairo_set_font_size(cr, 14.0);
-        cairo_hex(cr, nord::OnSurface);
+        cairo_hex(cr, tok().OnSurface);
         cairo_text_extents_t ext;
         cairo_text_extents(cr, name.c_str(), &ext);
         cairo_move_to(cr, r.x + (r.width - ext.width) / 2.0, r.y + 23.0);
         cairo_show_text(cr, name.c_str());
 
-        cairo_hex(cr, nord::OutlineVariant);
+        cairo_hex(cr, tok().OutlineVariant);
         cairo_set_line_width(cr, 1.0);
         cairo_move_to(cr, r.x, r.y + m3::HeaderH);
         cairo_line_to(cr, r.x + r.width, r.y + m3::HeaderH);
@@ -1719,13 +1779,13 @@ bool DiagramRenderer::RenderToPNGFile(const Diagram& diagram, Repository& repo, 
                 cairo_move_to(cr, r.x + m3::PadX, top + m3::TextBaseline);
                 cairo_show_text(cr, vis);
                 const std::string line = attr->GetName() + (attr->GetType().empty() ? "" : (" : " + attr->GetType()));
-                cairo_hex(cr, nord::OnSurfaceVariant);
+                cairo_hex(cr, tok().OnSurfaceVariant);
                 cairo_move_to(cr, r.x + m3::PadX + m3::Gutter, top + m3::TextBaseline);
                 cairo_show_text(cr, line.c_str());
                 top += m3::LineH;
             }
             if (elem->GetMethods().size() > 0 && top + m3::PadY + m3::LineH <= r.y + r.height) {
-                cairo_hex(cr, nord::OutlineVariant);
+                cairo_hex(cr, tok().OutlineVariant);
                 cairo_move_to(cr, r.x, top);
                 cairo_line_to(cr, r.x + r.width, top);
                 cairo_stroke(cr);
@@ -1739,7 +1799,7 @@ bool DiagramRenderer::RenderToPNGFile(const Diagram& diagram, Repository& repo, 
                     cairo_move_to(cr, r.x + m3::PadX, top + m3::TextBaseline);
                     cairo_show_text(cr, vis);
                     const std::string line = meth->GetName() + "()" + (meth->GetReturnType().empty() ? "" : (" : " + meth->GetReturnType()));
-                    cairo_hex(cr, nord::OnSurface);
+                    cairo_hex(cr, tok().OnSurface);
                     cairo_move_to(cr, r.x + m3::PadX + m3::Gutter, top + m3::TextBaseline);
                     cairo_show_text(cr, line.c_str());
                     top += m3::LineH;
@@ -1760,9 +1820,7 @@ bool DiagramRenderer::RenderToPNGFile(const Diagram& diagram, Repository& repo, 
         }
     }
 
-    cairo_status_t status = cairo_surface_write_to_png(surface, output_path.c_str());
-    cairo_destroy(cr);
-    cairo_surface_destroy(surface);
+    const cairo_status_t status = cairo_surface_write_to_png(surface, output_path.c_str());
 
     return status == CAIRO_STATUS_SUCCESS;
 }

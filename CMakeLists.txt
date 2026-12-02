@@ -167,6 +167,10 @@ set(ONLYARCHITECT_GUI_CORE_SOURCES
     gui/ModelEditSession.cpp
     gui/DarkTheme.hpp
     gui/DarkTheme.cpp
+    gui/ThemeManager.hpp
+    gui/ThemeManager.cpp
+    gui/CodeHighlighter.hpp
+    gui/CodeHighlighter.cpp
     gui/M3Icons.hpp
     gui/M3Icons.cpp
     gui/UmlIcons.hpp

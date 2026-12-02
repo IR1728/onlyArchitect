@@ -34,12 +34,15 @@ QWidget* createFeatureCard(QWidget* parent,
     auto* iconBadge = new QLabel(card);
     iconBadge->setFixedSize(36, 36);
     iconBadge->setAlignment(Qt::AlignCenter);
-    iconBadge->setPixmap(M3Icons::icon(symbol, accent).pixmap(22, 22));
+    M3Icons::setLabelIcon(iconBadge, symbol, 22, accent);
     iconBadge->setAttribute(Qt::WA_TransparentForMouseEvents);
-    iconBadge->setStyleSheet(QString("background-color: rgba(%1,%2,%3,38); border-radius: 10px;")
-                                 .arg(accent.red())
-                                 .arg(accent.green())
-                                 .arg(accent.blue()));
+    const QString accentToken = m3().tokenOf(accent);
+    if (!accentToken.isEmpty()) {
+        setThemedStyleSheet(iconBadge, QStringLiteral("background-color: @%1/38; border-radius: 10px;").arg(accentToken));
+    } else {
+        iconBadge->setStyleSheet(QString("background-color: rgba(%1,%2,%3,38); border-radius: 10px;")
+                                     .arg(accent.red()).arg(accent.green()).arg(accent.blue()));
+    }
     row->addWidget(iconBadge);
 
     auto* textCol = new QVBoxLayout();

@@ -63,9 +63,13 @@ struct M3Typography {
 };
 
 // ============================================================================
-// 3. Dynamic M3 color scheme on Nord (Polar Night surfaces, Frost / Aurora accents)
+// 3. Dynamic M3 color schemes: dark (Nord: Polar Night surfaces, Frost / Aurora accents) and
+//    light (Gemini: cool blue-grey tonal surfaces, Gemini blue accent). The field names are the
+//    "@token" names; the light values are listed in plan_de_implementación_modo_claro (§2).
 // ============================================================================
 struct M3ColorScheme {
+    bool isLight{false};
+
     // Tonal surfaces (Polar Night + tonal elevation)
     QColor surfaceLowest{"#1E222A"};    // infinite canvas
     QColor surface{"#2E3440"};          // nord0 - main window, base bars
@@ -98,15 +102,57 @@ struct M3ColorScheme {
     QColor success{"#A3BE8C"}; // nord14
     QColor errorContainer;   // derived: surface tinted with error
     QColor successContainer; // derived: surface tinted with success
+    QColor onError{"#0B0B0B"};
+    QColor onErrorContainer{"#ECEFF4"};
+    QColor warningContainer;     // derived
+    QColor onWarningContainer{"#ECEFF4"};
+    QColor onSuccessContainer{"#ECEFF4"};
+    QColor secondaryContainer;   // derived: checked tools, informative badges
+    QColor onSecondaryContainer{"#ECEFF4"};
+    QColor inverseSurface{"#ECEFF4"};   // tooltips, floating notifications
+    QColor inverseOnSurface{"#2E3440"};
 
-    M3ColorScheme(); // canonical Nord scheme (seed Nord 8)
+    // Canvas (DiagramView) and UML symbols
+    QColor canvasBackground{"#1E222A"};
+    QColor canvasGridMinor{"#3A4150"};
+    QColor canvasGridMajor{"#4C566A"};
+    QColor selectionHalo{136, 192, 208, 46};
+    QColor connectorLine{"#81A1C1"};
+    QColor connectorLabelBg{"#333A47"};
+    QColor symbolBorder{"#4C566A"}; // lifelines, activations, frames
+    QColor shadow{30, 34, 42, 110};  // elevation shadow under symbols
 
-    // Scheme whose accents and tonal surfaces follow `seed`; Nord 8 gives the canonical Nord scheme
-    static M3ColorScheme fromSeed(const QColor& seed);
+    // Code (code generator, SQL console)
+    QColor codeBackground{"#272C36"};
+    QColor codeKeyword{"#81A1C1"};
+    QColor codeString{"#A3BE8C"};
+    QColor codeNumber{"#B48EAD"};
+    QColor codeType{"#8FBCBB"};
+    QColor codeVariable{"#D08770"};
+    QColor codeComment{"#7B88A1"};
+
+    M3ColorScheme(); // canonical Nord dark scheme (seed Nord 8)
+
+    static M3ColorScheme currentDark(); // = M3ColorScheme()
+    static M3ColorScheme geminiLight(); // Gemini light (seed #0B57D0)
+
+    // Scheme whose accents and tonal surfaces follow `seed`, dark or light; the default seed gives
+    // the canonical scheme of that mode
+    static M3ColorScheme fromSeed(const QColor& seed, bool light = false);
 
     // Color for an "@token" name (the field names above); invalid QColor when unknown
     QColor token(const QString& name) const;
+    // Name of the token with this color (alpha ignored), content tokens first; empty when none
+    QString tokenOf(const QColor& color) const;
 };
+
+// WCAG 2.1 relative luminance and contrast ratio
+double relativeLuminance(const QColor& color);
+double contrastRatio(const QColor& a, const QColor& b);
+// Readable text on an arbitrary fill (custom element colors): dark or light, whichever contrasts more
+QColor readableOn(const QColor& fill);
+// `color` darkened (on a light background) or lightened (on a dark one) until it reaches `ratio`
+QColor ensureContrast(const QColor& color, const QColor& background, double ratio = 4.5);
 
 inline QColor withAlpha(QColor color, int alpha) {
     color.setAlpha(alpha);
@@ -121,10 +167,16 @@ struct GeminiGradient {
 class DarkTheme {
 public:
     static QColor defaultSeed(); // Nord 8 (#88C0D0)
+    static QColor defaultLightSeed(); // Gemini blue (#0B57D0)
 
-    // Fusion style + M3 palette + global QSS for `seed`; re-applies widget styles set through
-    // setThemedStyleSheet() so the whole UI follows a new seed at runtime
+    // Fusion style + M3 palette + global QSS for `seed` in the current mode (ThemeManager: dark
+    // unless changed); re-applies widget styles set through setThemedStyleSheet() so the whole UI
+    // follows a new seed at runtime
     static void apply(const QColor& seed = defaultSeed());
+
+    // Applies a complete scheme: palette, global QSS, "@token" widget styles, and the colors that
+    // views keep (tree / list / table items, scene backgrounds and texts) re-mapped token by token
+    static void applyScheme(const M3ColorScheme& scheme);
 
     static const M3ColorScheme& scheme();
     static GeminiGradient geminiGradient();
@@ -133,7 +185,8 @@ public:
 
 inline const M3ColorScheme& m3() { return DarkTheme::scheme(); }
 
-// Replaces "@token" placeholders (M3ColorScheme field names) with the current scheme's colors
+// Replaces "@token" placeholders (M3ColorScheme field names) with the current scheme's colors;
+// "@token/NN" gives the color with alpha NN (0-255) as rgba(...)
 QString themed(const QString& qssTemplate);
 
 // widget->setStyleSheet(themed(qssTemplate)), remembering the template for DarkTheme::apply()

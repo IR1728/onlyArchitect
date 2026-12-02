@@ -4,7 +4,7 @@
 #include <memory>
 #include <vector>
 #include <unordered_map>
-#include <sqlite3.h>
+#include "ea/repository/SqliteHandle.hpp"
 #include "ea/repository/StorageEngine.hpp"
 #include "ea/model/DiagramObject.hpp"
 
@@ -58,7 +58,7 @@ private:
     bool SaveOperations(Element& elem);
     void LoadDiagramDetails(Diagram& diag);
 
-    sqlite3* m_db{nullptr};
+    sqlite::Database m_db; // owns the connection: closed on Close() / destruction, never copied
     std::string m_path;
 
     // Cache to prevent duplicate loads & cycles

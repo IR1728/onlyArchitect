@@ -255,7 +255,7 @@ void WelcomeWidget::refreshRecentProjects() {
     auto ncLayout = new QVBoxLayout(newCard);
     ncLayout->setAlignment(Qt::AlignCenter);
     auto ncIcon = new QLabel(newCard);
-    ncIcon->setPixmap(ea::gui::M3Icons::icon("add", ea::gui::m3().primary).pixmap(32, 32));
+    ea::gui::M3Icons::setLabelIcon(ncIcon, "add", 32, ea::gui::m3().primary);
     ncIcon->setAlignment(Qt::AlignCenter);
     auto ncText = new QLabel("Crear Nuevo Proyecto", newCard);
     ea::gui::setThemedStyleSheet(ncText, "font-size: 13px; font-weight: bold; color: @onSurface;");
