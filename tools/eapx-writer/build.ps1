@@ -47,7 +47,7 @@ if ($NativeImage) {
     Write-Host "Building standalone native Windows binary via GraalVM native-image -> $BinOut.exe"
     & native-image `
         --no-fallback `
-        -Os `
+        -O2 `
         -H:+AddAllCharsets `
         "-Dorg.apache.commons.logging.Log=org.apache.commons.logging.impl.NoOpLog" `
         -cp "$AppJar;$Cp" `

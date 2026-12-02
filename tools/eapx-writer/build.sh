@@ -50,7 +50,7 @@ if command -v native-image >/dev/null 2>&1; then
   echo "Building standalone native binary via GraalVM native-image -> $OUT_DIR/$BIN_NAME"
   native-image \
     --no-fallback \
-    -Os \
+    -O2 \
     -H:+AddAllCharsets \
     -Dorg.apache.commons.logging.Log=org.apache.commons.logging.impl.NoOpLog \
     -cp "${OUT_DIR}/eapx-writer.jar${SEP}${CP}" \
