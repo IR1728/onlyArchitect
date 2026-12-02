@@ -18,10 +18,12 @@
 #include <QEventLoop>
 #include <thread>
 #include <QApplication>
+#include <QDir>
 #include <QFile>
 #include <QFileInfo>
 #include <QGuiApplication>
 #include <QScreen>
+#include <QStandardPaths>
 #include <QHBoxLayout>
 #include <QVBoxLayout>
 #include <QShortcut>
@@ -429,6 +431,7 @@ void MainWindow::connectRibbonCommands() {
     connect(m_ribbonBar, &Ribbon::exportSvgClicked, this, &MainWindow::onExportSvgTriggered);
     connect(m_ribbonBar, &Ribbon::exportPngClicked, this, &MainWindow::onExportPngTriggered);
     connect(m_ribbonBar, &Ribbon::exportTikzClicked, this, &MainWindow::onExportTikzTriggered);
+    connect(m_ribbonBar, &Ribbon::exportMermaidClicked, this, &MainWindow::onExportMermaidTriggered);
     connect(m_ribbonBar, &Ribbon::exportPlantUmlClicked, this, &MainWindow::onExportPlantUmlTriggered);
     connect(m_ribbonBar, &Ribbon::exportJsonClicked, this, &MainWindow::onExportJsonTriggered);
     connect(m_ribbonBar, &Ribbon::exportXmiClicked, this, &MainWindow::onExportXmiTriggered);
@@ -1047,13 +1050,22 @@ void MainWindow::onTransferEapToQeaTriggered() {
 }
 
 void MainWindow::onNewTriggered() {
-    QString path = QFileDialog::getSaveFileName(this, "Crear Nuevo Repositorio", "NuevoProyecto.qea", "Repositorios SQLite (*.qea)");
-    if (!path.isEmpty()) {
-        if (m_repo.CreateRepository(path.toStdString())) {
-            openFile(path);
-            switchWorkspace(WorkspaceDiagram);
-            QMessageBox::information(this, "Éxito", "Repositorio UML (.qea) creado correctamente.");
-        }
+    QString baseDir = QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation);
+    if (baseDir.isEmpty() || !QFileInfo(baseDir).isWritable()) baseDir = QDir::homePath();
+    const QString defaultPath = QDir(baseDir).filePath("NuevoProyecto.qea");
+    QString path = QFileDialog::getSaveFileName(this, "Crear Nuevo Repositorio", defaultPath, "Repositorios SQLite (*.qea)");
+    if (path.isEmpty()) return;
+    if (!path.endsWith(".qea", Qt::CaseInsensitive)) path += ".qea";
+    if (!m_repo.CreateRepository(path.toStdString())) {
+        QMessageBox::warning(this, "Error al crear proyecto",
+                             QString("No se pudo crear el repositorio en:\n%1\n\n%2")
+                                 .arg(path, QString::fromStdString(m_repo.GetLastError())));
+        return;
+    }
+    if (openFile(path)) {
+        statusBar()->showMessage("Proyecto creado: " + QFileInfo(path).fileName(), 4000);
+        // Immediately offer creating the first UML diagram so the user lands on a ready canvas
+        onNewDiagramTriggered();
     }
 }
 
@@ -1079,6 +1091,21 @@ void MainWindow::onExportTikzTriggered() {
     const QString path = QFileDialog::getSaveFileName(this, "Exportar a TikZ", "diagram.tex", "LaTeX/TikZ (*.tex)");
     if (path.isEmpty()) return;
     if (!view->exportToTikz(path)) showWarning("Exportar TikZ", "No se pudo escribir " + path);
+}
+
+void MainWindow::onExportMermaidTriggered() {
+    auto view = currentDiagramView();
+    if (!view) return;
+    const QString base = view->getDiagramName().isEmpty() ? QStringLiteral("diagram") : view->getDiagramName();
+    QString path = QFileDialog::getSaveFileName(this, "Exportar a Mermaid", base + ".mmd",
+                                                "Mermaid (*.mmd);;Markdown (*.md)");
+    if (path.isEmpty()) return;
+    if (!path.endsWith(".mmd", Qt::CaseInsensitive) && !path.endsWith(".md", Qt::CaseInsensitive)) path += ".mmd";
+    if (!view->exportToMermaid(path)) {
+        showWarning("Exportar Mermaid", "No se pudo escribir " + path);
+    } else {
+        statusBar()->showMessage("Diagrama exportado a Mermaid: " + QFileInfo(path).fileName(), 4000);
+    }
 }
 
 void MainWindow::onExportPngTriggered() {
@@ -1291,6 +1318,26 @@ void MainWindow::onDiagramDoubleClicked(int diagramId) {
         });
         connect(view, &DiagramView::modelChanged, this, &MainWindow::onModelChanged);
         connect(view, &DiagramView::refineUseCaseRequested, this, &MainWindow::refineUseCaseToSequence);
+        connect(view, &DiagramView::deleteElementsFromModelRequested, this, [this](const QList<int>& elementIds) {
+            if (elementIds.isEmpty()) return;
+            bool deletedAny = false;
+            for (int id : elementIds) {
+                if (m_repo.DeleteElement(id)) deletedAny = true;
+            }
+            if (deletedAny) {
+                m_treeWidget->populateTree();
+                for (int i = 0; i < m_diagramTabs->count(); ++i) {
+                    if (auto* v = qobject_cast<DiagramView*>(m_diagramTabs->widget(i))) {
+                        if (auto updated = m_repo.GetDiagramByID(v->getDiagramId())) {
+                            v->refreshDiagram(updated);
+                        }
+                    }
+                }
+                m_propsWidget->clear();
+                scheduleTeamSyncPush();
+                statusBar()->showMessage("Elemento(s) eliminado(s) permanentemente del modelo.", 4000);
+            }
+        });
         connect(view, &DiagramView::diagramGeometryCommitted, this, &MainWindow::scheduleTeamSyncPush);
         connect(view, &DiagramView::cursorMovedInScene, this, [this](int diagId, const QPointF& pos) {
             if (!m_applyingRemoteSync && m_syncClient && m_syncClient->isConnected()) {

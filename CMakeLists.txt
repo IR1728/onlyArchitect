@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(onlyArchitect VERSION 1.0.6 LANGUAGES CXX)
+project(onlyArchitect VERSION 1.0.7 LANGUAGES CXX)
 
 set(ONLYARCHITECT_VERSION "${PROJECT_VERSION}" CACHE STRING "Application release version string")
 

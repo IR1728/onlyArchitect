@@ -7,12 +7,15 @@
 #include <QMenu>
 #include <QGraphicsSceneMouseEvent>
 #include <QGraphicsSceneContextMenuEvent>
+#include <QApplication>
+#include <QGraphicsScene>
 #include <QStyleOptionGraphicsItem>
 #include <QFontMetrics>
 #include <cmath>
 #include <numbers>
 #include "SequenceSymbols.hpp"
 #include "ea/diagram/SequenceModel.hpp"
+#include "ea/editor/CanvasGeometry.hpp"
 
 DiagramConnectorItem::DiagramConnectorItem(std::shared_ptr<ea::DiagramLink> dlink,
                                            std::shared_ptr<ea::Connector> conn,
@@ -287,13 +290,16 @@ void DiagramConnectorItem::updatePosition() {
     const QPointF startAnchor = startRect.center() + QPointF(anchors.sx, -anchors.sy);
     const QPointF endAnchor = endRect.center() + QPointF(anchors.ex, -anchors.ey);
 
+    m_waypoints.clear();
     if (!waypoints.empty()) {
         QPointF firstWp(waypoints.front().x, -waypoints.front().y);
         QPointF p1 = calculateAnchorBorderPoint(startRect, startAnchor, firstWp, true);
         points.push_back(p1);
 
         for (const auto& wp : waypoints) {
-            points.push_back(QPointF(wp.x, -wp.y));
+            const QPointF sp(wp.x, -wp.y);
+            m_waypoints.push_back(sp);
+            points.push_back(sp);
         }
 
         QPointF lastWp(waypoints.back().x, -waypoints.back().y);
@@ -616,6 +622,71 @@ void DiagramConnectorItem::paint(QPainter* painter, const QStyleOptionGraphicsIt
         if (!m_conn->GetSupplierMultiplicity().empty()) dText += QString::fromStdString(m_conn->GetSupplierMultiplicity());
         drawEndLabel(m_points.back(), m_points[m_points.size() - 2], dText.trimmed());
     }
+
+    // 4. Interactive bendpoint handles when selected (lets user drag & reshape any connector line)
+    if (isSelected && !isSequenceMessage() && m_points.size() >= 2) {
+        painter->save();
+        // Subtle hollow midpoint handles on each long segment (hint that dragging bends the line)
+        painter->setPen(QPen(ea::gui::withAlpha(ea::gui::m3().primary, 185), 1.4));
+        painter->setBrush(ea::gui::m3().surfaceLowest);
+        for (size_t i = 0; i + 1 < m_points.size(); ++i) {
+            const QPointF a = m_points[i];
+            const QPointF b = m_points[i + 1];
+            if (std::hypot(b.x() - a.x(), b.y() - a.y()) >= 42.0) {
+                painter->drawEllipse((a + b) * 0.5, 3.4, 3.4);
+            }
+        }
+        // Solid draggable handles at every existing waypoint
+        painter->setPen(QPen(ea::gui::m3().surfaceLowest, 1.5));
+        painter->setBrush(ea::gui::m3().primary);
+        for (const QPointF& wp : m_waypoints) {
+            painter->drawEllipse(wp, 4.8, 4.8);
+        }
+        painter->restore();
+    }
+}
+
+std::string DiagramConnectorItem::serializeWaypoints(const std::vector<QPointF>& waypoints) {
+    std::string out;
+    for (const QPointF& wp : waypoints) {
+        out += std::to_string(static_cast<int>(std::lround(wp.x())));
+        out += ':';
+        out += std::to_string(-static_cast<int>(std::lround(wp.y()))); // EA Y-up
+        out += ';';
+    }
+    return out;
+}
+
+int DiagramConnectorItem::waypointAt(const QPointF& scenePos, double radius) const {
+    for (size_t i = 0; i < m_waypoints.size(); ++i) {
+        if (std::hypot(scenePos.x() - m_waypoints[i].x(), scenePos.y() - m_waypoints[i].y()) <= radius) {
+            return static_cast<int>(i);
+        }
+    }
+    return -1;
+}
+
+int DiagramConnectorItem::segmentAt(const QPointF& scenePos) const {
+    if (m_points.size() < 2) return 0;
+    int bestIdx = 0;
+    double bestDist = 1e18;
+    for (size_t i = 0; i + 1 < m_points.size(); ++i) {
+        const QPointF a = m_points[i];
+        const QPointF b = m_points[i + 1];
+        const QPointF ab = b - a;
+        const double lenSq = ab.x() * ab.x() + ab.y() * ab.y();
+        double t = 0.0;
+        if (lenSq > 1e-6) {
+            t = std::clamp(((scenePos.x() - a.x()) * ab.x() + (scenePos.y() - a.y()) * ab.y()) / lenSq, 0.0, 1.0);
+        }
+        const QPointF proj = a + ab * t;
+        const double d = std::hypot(scenePos.x() - proj.x(), scenePos.y() - proj.y());
+        if (d < bestDist) {
+            bestDist = d;
+            bestIdx = static_cast<int>(i);
+        }
+    }
+    return bestIdx;
 }
 
 void DiagramConnectorItem::mousePressEvent(QGraphicsSceneMouseEvent* event) {
@@ -625,18 +696,48 @@ void DiagramConnectorItem::mousePressEvent(QGraphicsSceneMouseEvent* event) {
             m_draggingMessage = true;
             m_pressY = event->scenePos().y();
             m_dragOffset = 0.0;
+        } else if (m_dlink) {
+            m_dragBeforePath = m_dlink->GetPath();
+            m_dragBeforeGeometry = m_dlink->GetGeometry();
+            m_waypointMoved = false;
+            const QPointF sp = event->scenePos();
+            int hit = waypointAt(sp, 12.0);
+            if (hit >= 0) {
+                m_draggingWaypoint = hit;
+            } else {
+                // Insert a new bendpoint on the clicked segment once the user actually drags
+                const int seg = segmentAt(sp);
+                m_waypoints.insert(m_waypoints.begin() + std::clamp(seg, 0, static_cast<int>(m_waypoints.size())), sp);
+                m_draggingWaypoint = std::clamp(seg, 0, static_cast<int>(m_waypoints.size()) - 1);
+            }
+            m_pressY = sp.y();
         }
     }
     QGraphicsObject::mousePressEvent(event);
 }
 
 void DiagramConnectorItem::mouseMoveEvent(QGraphicsSceneMouseEvent* event) {
-    if (!m_draggingMessage) {
-        QGraphicsObject::mouseMoveEvent(event);
+    if (m_draggingMessage) {
+        m_dragOffset = event->scenePos().y() - m_pressY; // messages only move vertically
+        buildMessagePath();
         return;
     }
-    m_dragOffset = event->scenePos().y() - m_pressY; // messages only move vertically
-    buildMessagePath();
+    if (m_draggingWaypoint >= 0 && m_draggingWaypoint < static_cast<int>(m_waypoints.size()) && m_dlink) {
+        QPointF p = event->scenePos();
+        const bool snap = scene() && scene()->property("snapToGrid").toBool() &&
+                          !(QApplication::keyboardModifiers() & Qt::AltModifier);
+        if (snap) {
+            const auto [sx, sy] = ea::editor::snap_position(p.x(), p.y());
+            p = QPointF(sx, sy);
+        }
+        m_waypoints[static_cast<size_t>(m_draggingWaypoint)] = p;
+        m_waypointMoved = true;
+        m_dlink->SetPath(serializeWaypoints(m_waypoints));
+        updatePosition();
+        event->accept();
+        return;
+    }
+    QGraphicsObject::mouseMoveEvent(event);
 }
 
 void DiagramConnectorItem::mouseReleaseEvent(QGraphicsSceneMouseEvent* event) {
@@ -649,6 +750,21 @@ void DiagramConnectorItem::mouseReleaseEvent(QGraphicsSceneMouseEvent* event) {
             emit messageDragged(getConnectorId(), ea::sequence::message_y(*m_conn) + static_cast<int>(std::lround(offset)));
         }
         if (m_startItem && m_endItem) buildMessagePath(); // back to the model position (the command moves it)
+    } else if (m_draggingWaypoint >= 0 && m_dlink) {
+        const bool moved = m_waypointMoved;
+        m_draggingWaypoint = -1;
+        m_waypointMoved = false;
+        if (moved) {
+            const std::string afterPath = m_dlink->GetPath();
+            const std::string afterGeom = m_dlink->GetGeometry();
+            if (afterPath != m_dragBeforePath || afterGeom != m_dragBeforeGeometry) {
+                emit routeModified(getConnectorId(), m_dragBeforePath, m_dragBeforeGeometry, afterPath, afterGeom);
+            }
+        } else {
+            // Simple click without dragging: restore original path (don't leave an unwanted bendpoint)
+            m_dlink->SetPath(m_dragBeforePath);
+            updatePosition();
+        }
     }
     QGraphicsObject::mouseReleaseEvent(event);
 }
@@ -662,11 +778,36 @@ void DiagramConnectorItem::contextMenuEvent(QGraphicsSceneContextMenuEvent* even
     QMenu menu;
     const QString editLabel = isSequenceMessage() ? "Editar mensaje..." : "Editar relación / multiplicidades...";
     auto editAct = menu.addAction(ea::gui::M3Icons::icon("edit"), editLabel);
+    auto renameAct = menu.addAction(ea::gui::M3Icons::icon("drive_file_rename_outline"), "Renombrar (F2)...");
+    QAction* addBendAct = nullptr;
+    QAction* straightenAct = nullptr;
+    if (!isSequenceMessage() && m_dlink) {
+        menu.addSeparator();
+        addBendAct = menu.addAction(ea::gui::M3Icons::icon("timeline"), "Añadir punto de quiebre aquí");
+        if (!m_waypoints.empty()) {
+            straightenAct = menu.addAction(ea::gui::M3Icons::icon("horizontal_rule"), "Enderezar línea (quitar quiebres)");
+        }
+    }
     menu.addSeparator();
     auto delAct = menu.addAction(ea::gui::M3Icons::icon("delete"), "Quitar del diagrama");
     auto chosen = menu.exec(event->screenPos());
     if (chosen == editAct) {
         if (m_conn) emit editRequested(getConnectorId());
+    } else if (chosen == renameAct) {
+        if (m_conn) emit renameRequested(getConnectorId());
+    } else if (addBendAct && chosen == addBendAct && m_dlink) {
+        const std::string beforePath = m_dlink->GetPath();
+        const std::string beforeGeom = m_dlink->GetGeometry();
+        const QPointF sp = event->scenePos();
+        const int seg = segmentAt(sp);
+        std::vector<QPointF> next = m_waypoints;
+        next.insert(next.begin() + std::clamp(seg, 0, static_cast<int>(next.size())), sp);
+        const std::string afterPath = serializeWaypoints(next);
+        emit routeModified(getConnectorId(), beforePath, beforeGeom, afterPath, beforeGeom);
+    } else if (straightenAct && chosen == straightenAct && m_dlink) {
+        const std::string beforePath = m_dlink->GetPath();
+        const std::string beforeGeom = m_dlink->GetGeometry();
+        emit routeModified(getConnectorId(), beforePath, beforeGeom, std::string(), beforeGeom);
     } else if (chosen == delAct) {
         emit removeRequested(getConnectorId());
     }

@@ -96,6 +96,7 @@ public:
     bool isInteractionDiagram() const;
     void removeFromDiagram(const QList<int>& elementIds, const QList<int>& connectorIds);
     void removeSelection();
+    void confirmAndRemoveSelection();
     bool modifyElement(int elementId, const QString& description, const std::function<void(ea::Element&)>& mutation);
 
     DiagramElementItem* elementItem(int elementId) const;
@@ -104,6 +105,7 @@ public:
     void exportToSvg(const QString& filePath);
     // Writes the diagram as a LaTeX/TikZ document; false if the file cannot be written
     bool exportToTikz(const QString& filePath);
+    bool exportToMermaid(const QString& filePath);
     void exportToPng(const QString& filePath);
     void setShowCanvasTitle(bool show);
     bool showCanvasTitle() const { return m_showCanvasTitle; }
@@ -126,6 +128,8 @@ signals:
     void editRejected(const QString& reason);
     // User asked to refine a Use Case into a linked Sequence Diagram
     void refineUseCaseRequested(int useCaseElementId);
+    // User confirmed permanent deletion of element(s) from the repository model (EA Ctrl+Delete style)
+    void deleteElementsFromModelRequested(const QList<int>& elementIds);
 
 protected:
     void wheelEvent(QWheelEvent* event) override;

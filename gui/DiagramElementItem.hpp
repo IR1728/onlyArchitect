@@ -76,6 +76,8 @@ signals:
     void elementDoubleClicked(int elementId);
     void positionModified();
     void removeRequested(int elementId);
+    void deleteFromModelRequested(int elementId);
+    void renameRequested(int elementId);
     // Model edits are performed by the view so that they go through the undo stack
     void editRequested(int elementId);
     void addAttributeRequested(int elementId);

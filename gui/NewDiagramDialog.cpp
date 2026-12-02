@@ -52,7 +52,11 @@ NewDiagramDialog::NewDiagramDialog(ea::Repository& repo, int defaultPackageId, Q
 
     m_buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, this);
     m_buttons->button(QDialogButtonBox::Ok)->setText("Crear");
+    m_buttons->button(QDialogButtonBox::Ok)->setDefault(true);
+    m_buttons->button(QDialogButtonBox::Ok)->setAutoDefault(true);
     m_buttons->button(QDialogButtonBox::Cancel)->setText("Cancelar");
+    m_buttons->button(QDialogButtonBox::Cancel)->setDefault(false);
+    m_buttons->button(QDialogButtonBox::Cancel)->setAutoDefault(false);
     layout->addWidget(m_buttons);
 
     connect(m_buttons, &QDialogButtonBox::accepted, this, &QDialog::accept);

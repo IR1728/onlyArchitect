@@ -392,6 +392,7 @@ QWidget* RibbonBarWidget::createPublishTab() {
     tabLayout->addWidget(grpImage);
 
     auto grpExchange = new RibbonGroupWidget("Intercambio", tabWidget);
+    grpExchange->addLargeButton("Mermaid", "account_tree", [this]() { emit exportMermaidClicked(); });
     grpExchange->addLargeButton("PlantUML", "eco", [this]() { emit exportPlantUmlClicked(); });
     grpExchange->addLargeButton("Importar PlantUML", "file_open", [this]() { emit importPlantUmlClicked(); });
     grpExchange->addLargeButton("JSON", "data_object", [this]() { emit exportJsonClicked(); });

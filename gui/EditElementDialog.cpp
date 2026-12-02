@@ -179,11 +179,15 @@ EditElementDialog::EditElementDialog(std::shared_ptr<ea::Element> elem, ea::Repo
         connect(remMethBtn, &QPushButton::clicked, this, &EditElementDialog::onRemoveMethod);
     }
 
-    // Dialog buttons
+    // Dialog buttons (Save is ALWAYS the default Enter action, NEVER Cancel)
     auto btnBox = new QHBoxLayout();
     btnBox->addStretch();
     auto cancelBtn = new QPushButton("Cancelar", this);
+    cancelBtn->setAutoDefault(false);
+    cancelBtn->setDefault(false);
     auto saveBtn = new QPushButton("Guardar y Aplicar", this);
+    saveBtn->setAutoDefault(true);
+    saveBtn->setDefault(true);
     ea::gui::setThemedStyleSheet(saveBtn, "background-color: @primaryStrong; color: white; font-weight: bold; padding: 7px 16px;");
     btnBox->addWidget(cancelBtn);
     btnBox->addWidget(saveBtn);
@@ -191,6 +195,8 @@ EditElementDialog::EditElementDialog(std::shared_ptr<ea::Element> elem, ea::Repo
 
     connect(saveBtn, &QPushButton::clicked, this, &EditElementDialog::onSave);
     connect(cancelBtn, &QPushButton::clicked, this, &QDialog::reject);
+    connect(m_nameEdit, &QLineEdit::returnPressed, this, &EditElementDialog::onSave);
+    connect(m_stereotypeEdit, &QLineEdit::returnPressed, this, &EditElementDialog::onSave);
     m_nameEdit->setFocus();
     m_nameEdit->selectAll();
 }

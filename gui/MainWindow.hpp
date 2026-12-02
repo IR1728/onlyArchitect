@@ -80,6 +80,7 @@ private slots:
     void onSaveTriggered();
     void onExportSvgTriggered();
     void onExportTikzTriggered();
+    void onExportMermaidTriggered();
     void onExportPngTriggered();
     void onExportPlantUmlTriggered();
     void onExportJsonTriggered();

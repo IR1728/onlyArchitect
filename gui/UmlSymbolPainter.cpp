@@ -52,6 +52,13 @@ Tones tonesFor(ObjectType type) {
         case ObjectType::UseCase: return {c.surfaceContainer, c.surfaceHigh, c.primary};
         case ObjectType::Actor: return {c.surfaceContainer, c.surfaceHigh, c.success};
         case ObjectType::Component: return {c.primaryContainer, c.surfaceHigh, c.primary};
+        case ObjectType::Artifact: return {mix(c.surfaceContainer, c.tertiary, 0.10), mix(c.surfaceHigh, c.tertiary, 0.14), c.tertiary};
+        case ObjectType::Node: return {mix(c.surfaceContainer, c.secondary, 0.08), c.surfaceHigh, c.secondary};
+        case ObjectType::Device: return {mix(c.surfaceContainer, c.primary, 0.10), c.surfaceHigh, c.primary};
+        case ObjectType::ExecutionEnvironment: return {mix(c.surfaceContainer, c.tertiary, 0.08), c.surfaceHigh, c.tertiary};
+        case ObjectType::State:
+        case ObjectType::StateMachine: return {c.surfaceContainer, c.surfaceHigh, c.secondary};
+        case ObjectType::Requirement: return {mix(c.surfaceContainer, c.tertiary, 0.06), c.surfaceHigh, c.tertiary};
         case ObjectType::Port: return {c.surfaceHigh, c.surfaceHigh, c.secondary};
         default: return {c.surfaceContainer, c.surfaceHigh, c.outline};
     }
@@ -307,6 +314,29 @@ void paintClassifier(QPainter* p, const QRectF& rect, const SymbolContent& c) {
     p->setPen(QPen(t.accent, BorderWidth));
     p->setBrush(Qt::NoBrush);
     p->drawPath(card);
+
+    // Subtle visual badges so Interface / Requirement / Screen stand apart from plain Class
+    if (c.type == ObjectType::Interface && rect.width() >= 70.0) {
+        const qreal cx = rect.right() - 12.0;
+        const qreal cy = rect.top() + 13.0;
+        p->setPen(QPen(t.accent, 1.4));
+        p->setBrush(t.body);
+        p->drawEllipse(QPointF(cx, cy), 4.5, 4.5);
+        p->drawLine(QPointF(cx - 4.5, cy), QPointF(cx - 10.0, cy));
+    } else if (c.type == ObjectType::Requirement) {
+        p->save();
+        p->setClipPath(card);
+        p->fillRect(QRectF(rect.left(), rect.top(), 4.0, rect.height()), t.accent);
+        p->restore();
+    } else if (c.type == ObjectType::Screen || c.type == ObjectType::GUIElement) {
+        const auto& s = ea::gui::m3();
+        const QColor dots[3] = {s.error, s.warning, s.success};
+        p->setPen(Qt::NoPen);
+        for (int i = 0; i < 3; ++i) {
+            p->setBrush(dots[i]);
+            p->drawEllipse(QPointF(rect.left() + 10.0 + i * 8.0, rect.top() + 9.0), 2.3, 2.3);
+        }
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -544,6 +574,148 @@ void paintComponent(QPainter* p, const QRectF& rect, const SymbolContent& c) {
     p->setPen(ea::gui::m3().onPrimaryContainer);
     p->drawText(QRectF(rect.left() + PadX, top, textRight, rect.bottom() - top - PadY),
                 Qt::AlignCenter | Qt::TextWordWrap, c.name);
+}
+
+// UML 2.5.1 Artifact (§19.3): rectangle with folded-corner document glyph in top-right and «artifact» stereotype
+void paintArtifact(QPainter* p, const QRectF& rect, const SymbolContent& c) {
+    const auto& s = ea::gui::m3();
+    const Tones t = tonesFor(c.type);
+    QPainterPath card;
+    card.addRoundedRect(rect, 8.0, 8.0);
+    paintCard(p, card, t.body, t.accent);
+
+    // Folded-corner document glyph in top-right
+    constexpr qreal DocW = 14.0, DocH = 18.0, Fold = 5.0;
+    const QRectF doc(rect.right() - PadX - DocW + 2.0, rect.top() + PadY, DocW, DocH);
+    QPainterPath sheet;
+    sheet.moveTo(doc.topLeft());
+    sheet.lineTo(doc.right() - Fold, doc.top());
+    sheet.lineTo(doc.right(), doc.top() + Fold);
+    sheet.lineTo(doc.bottomRight());
+    sheet.lineTo(doc.bottomLeft());
+    sheet.closeSubpath();
+    p->setPen(QPen(t.accent, 1.2));
+    p->setBrush(s.surfaceHigh);
+    p->drawPath(sheet);
+    p->drawLine(QPointF(doc.right() - Fold, doc.top()), QPointF(doc.right() - Fold, doc.top() + Fold));
+    p->drawLine(QPointF(doc.right() - Fold, doc.top() + Fold), QPointF(doc.right(), doc.top() + Fold));
+    // Mini document lines inside glyph
+    p->setPen(QPen(withAlpha(t.accent, 170), 1.0));
+    p->drawLine(QPointF(doc.left() + 3.0, doc.top() + 9.0), QPointF(doc.right() - 3.0, doc.top() + 9.0));
+    p->drawLine(QPointF(doc.left() + 3.0, doc.top() + 13.0), QPointF(doc.right() - 4.0, doc.top() + 13.0));
+
+    const QString stereo = c.stereotype.isEmpty() ? QStringLiteral("artifact") : c.stereotype;
+    const qreal textW = std::max(28.0, rect.width() - 2 * PadX - DocW - 2.0);
+    qreal y = rect.top() + PadY;
+    drawCentered(p, QRectF(rect.left() + PadX, y, textW, StereotypeLineH), guillemets(stereo),
+                 M3Typography::labelMedium(), t.accent);
+    y += StereotypeLineH + 1.0;
+
+    const bool hasFeatures = !c.attributes.empty() || !c.operations.empty();
+    const qreal nameH = hasFeatures ? 24.0 : std::max(18.0, rect.bottom() - y - PadY);
+    QFont nameFont = M3Typography::titleSmall();
+    nameFont.setBold(true);
+    drawAutoFitText(p, QRectF(rect.left() + PadX, y, textW, nameH), decodeEaEntities(c.name),
+                    nameFont, s.onSurface, Qt::AlignCenter | Qt::TextWordWrap, 8);
+
+    if (hasFeatures) {
+        qreal fy = y + nameH + 2.0;
+        paintCompartmentLine(p, rect, fy);
+        if (!c.attributes.empty()) fy = paintFeatures(p, rect, fy, c.attributes, s.onSurfaceVariant, true);
+        if (!c.operations.empty() && fy + 16.0 <= rect.bottom()) {
+            paintCompartmentLine(p, rect, fy);
+            paintFeatures(p, rect, fy, c.operations, s.onSurface, true);
+        }
+    }
+}
+
+// UML 2.5.1 Node / Device / ExecutionEnvironment (§19.2): 3D isometric cube with shaded top & right faces
+void paintDeploymentNode(QPainter* p, const QRectF& rect, const SymbolContent& c) {
+    const auto& s = ea::gui::m3();
+    const Tones t = tonesFor(c.type);
+    const qreal d = std::clamp(std::min(rect.width(), rect.height()) * 0.14, 10.0, 16.0);
+
+    const QRectF front(rect.left(), rect.top() + d, std::max(16.0, rect.width() - d), std::max(16.0, rect.height() - d));
+    QPolygonF topFace;
+    topFace << QPointF(front.left(), front.top())
+            << QPointF(front.left() + d, rect.top())
+            << QPointF(rect.right(), rect.top())
+            << QPointF(front.right(), front.top());
+    QPolygonF rightFace;
+    rightFace << QPointF(front.right(), front.top())
+              << QPointF(rect.right(), rect.top())
+              << QPointF(rect.right(), rect.bottom() - d)
+              << QPointF(front.right(), front.bottom());
+
+    // Soft shadow under cube
+    p->fillRect(front.translated(2.0, ShadowOffsetY), withAlpha(s.surfaceLowest, ShadowAlpha));
+
+    const int bodyAlpha = c.isContainer ? 130 : 255;
+    p->setPen(QPen(t.accent, 1.3, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+    p->setBrush(withAlpha(s.surfaceHigh, bodyAlpha));
+    p->drawPolygon(topFace);
+    p->setBrush(withAlpha(mix(t.body, s.surfaceLowest, 0.35), bodyAlpha));
+    p->drawPolygon(rightFace);
+    p->setBrush(withAlpha(t.body, bodyAlpha));
+    p->drawRect(front);
+
+    // Distinct hardware monitor/server badge on Device nodes
+    qreal rightReserve = 8.0;
+    if (c.type == ObjectType::Device && front.width() >= 84.0) {
+        rightReserve = 26.0;
+        const QRectF mon(front.right() - 22.0, front.top() + 7.0, 15.0, 10.0);
+        p->setPen(QPen(t.accent, 1.2));
+        p->setBrush(s.surfaceHigh);
+        p->drawRoundedRect(mon, 1.5, 1.5);
+        p->drawLine(QPointF(mon.center().x(), mon.bottom()), QPointF(mon.center().x(), mon.bottom() + 3.0));
+        p->drawLine(QPointF(mon.left() + 3.0, mon.bottom() + 3.0), QPointF(mon.right() - 3.0, mon.bottom() + 3.0));
+    }
+
+    QString stereo = c.stereotype;
+    if (stereo.isEmpty()) {
+        if (c.type == ObjectType::Device) stereo = QStringLiteral("device");
+        else if (c.type == ObjectType::ExecutionEnvironment) stereo = QStringLiteral("executionEnvironment");
+    }
+
+    qreal y = front.top() + 6.0;
+    const qreal availW = std::max(24.0, front.width() - 10.0 - rightReserve);
+    if (!stereo.isEmpty()) {
+        drawCentered(p, QRectF(front.left() + 6.0, y, availW, StereotypeLineH), guillemets(stereo),
+                     M3Typography::labelMedium(), t.accent);
+        y += StereotypeLineH + 1.0;
+    }
+
+    QFont nameFont = M3Typography::titleSmall();
+    nameFont.setBold(true);
+    const qreal nameH = c.isContainer ? std::min(28.0, front.bottom() - y - 4.0)
+                                      : std::max(18.0, front.bottom() - y - 6.0);
+    const int align = c.isContainer ? (Qt::AlignHCenter | Qt::AlignTop | Qt::TextWordWrap)
+                                    : (Qt::AlignCenter | Qt::TextWordWrap);
+    drawAutoFitText(p, QRectF(front.left() + 6.0, y, availW, nameH), decodeEaEntities(c.name),
+                    nameFont, s.onSurface, align, 8);
+}
+
+// UML 2.5.1 State (§14.2): rounded pill rectangle with header and optional internal activities
+void paintState(QPainter* p, const QRectF& rect, const SymbolContent& c) {
+    const auto& s = ea::gui::m3();
+    const Tones t = tonesFor(c.type);
+    const qreal rad = std::min(18.0, std::min(rect.width(), rect.height()) * 0.35);
+    QPainterPath pill;
+    pill.addRoundedRect(rect, rad, rad);
+    paintCard(p, pill, t.body, t.accent);
+
+    const bool hasInternals = !c.attributes.empty() || !c.operations.empty();
+    const qreal hh = hasInternals ? 28.0 : rect.height();
+    QFont nameFont = M3Typography::titleSmall();
+    nameFont.setBold(true);
+    drawAutoFitText(p, QRectF(rect.left() + 8.0, rect.top() + 3.0, rect.width() - 16.0, hh - 6.0),
+                    decodeEaEntities(c.name), nameFont, s.onSurface, Qt::AlignCenter | Qt::TextWordWrap, 8);
+    if (hasInternals) {
+        paintCompartmentLine(p, rect, rect.top() + hh);
+        qreal y = rect.top() + hh;
+        if (!c.attributes.empty()) y = paintFeatures(p, rect, y, c.attributes, s.onSurfaceVariant, true);
+        if (!c.operations.empty() && y + 14.0 <= rect.bottom()) paintFeatures(p, rect, y, c.operations, s.onSurface, true);
+    }
 }
 
 void paintPort(QPainter* p, const QRectF& rect, const SymbolContent& c) {
@@ -830,6 +1002,12 @@ void paintSymbol(QPainter* painter, const QRectF& rect, const SymbolContent& con
         case ObjectType::UseCase: paintUseCase(painter, rect, content); break;
         case ObjectType::Actor: paintActor(painter, rect, content); break;
         case ObjectType::Component: paintComponent(painter, rect, content); break;
+        case ObjectType::Artifact: paintArtifact(painter, rect, content); break;
+        case ObjectType::Node:
+        case ObjectType::Device:
+        case ObjectType::ExecutionEnvironment: paintDeploymentNode(painter, rect, content); break;
+        case ObjectType::State:
+        case ObjectType::StateMachine: paintState(painter, rect, content); break;
         case ObjectType::Port: paintPort(painter, rect, content); break;
         case ObjectType::Package: paintPackage(painter, rect, content); break;
         case ObjectType::InitialNode: paintInitialNode(painter, rect, content); break;

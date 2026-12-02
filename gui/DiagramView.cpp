@@ -6,7 +6,17 @@
 #include "EditElementDialog.hpp"
 #include "ea/diagram/DiagramRenderer.hpp"
 #include "ea/diagram/DiagramLayout.hpp"
+#include "ea/export/Exporters.hpp"
+#include "ea/editor/FeatureText.hpp"
 #include "ea/core/Utils.hpp"
+#include <QCheckBox>
+#include <QComboBox>
+#include <QDialog>
+#include <QFormLayout>
+#include <QGuiApplication>
+#include <QHBoxLayout>
+#include <QPushButton>
+#include <QVBoxLayout>
 #include <QWheelEvent>
 #include <QKeyEvent>
 #include <QMouseEvent>
@@ -345,7 +355,9 @@ void DiagramView::refreshContainerFlags() {
     for (auto& [idA, itemA] : m_elementItems) {
         if (!itemA || !itemA->getElement()) continue;
         const auto typeA = itemA->getElement()->GetType();
-        if (typeA != ea::ObjectType::Activity && typeA != ea::ObjectType::Package) {
+        if (typeA != ea::ObjectType::Activity && typeA != ea::ObjectType::Package &&
+            typeA != ea::ObjectType::Node && typeA != ea::ObjectType::Device &&
+            typeA != ea::ObjectType::ExecutionEnvironment && typeA != ea::ObjectType::Component) {
             itemA->setIsContainer(false);
             continue;
         }
@@ -478,6 +490,13 @@ void DiagramView::wireElementItem(DiagramElementItem* item) {
         }
     });
     connect(item, &DiagramElementItem::removeRequested, this, &DiagramView::onRemoveElementRequested);
+    connect(item, &DiagramElementItem::deleteFromModelRequested, this, [this](int elementId) {
+        emit deleteElementsFromModelRequested({elementId});
+    });
+    connect(item, &DiagramElementItem::renameRequested, this, [this](int elementId) {
+        selectOnly(elementId);
+        renameSelection();
+    });
     connect(item, &DiagramElementItem::editRequested, this, &DiagramView::editElement);
     connect(item, &DiagramElementItem::addAttributeRequested, this, &DiagramView::onAddAttributeRequested);
     connect(item, &DiagramElementItem::addOperationRequested, this, &DiagramView::onAddOperationRequested);
@@ -530,8 +549,24 @@ void DiagramView::connectorShown(const std::shared_ptr<ea::DiagramLink>& link, c
     m_scene->addItem(item);
     m_connectorItems.emplace(conn->GetConnectorID(), item);
     connect(item, &DiagramConnectorItem::editRequested, this, &DiagramView::editConnector);
+    connect(item, &DiagramConnectorItem::renameRequested, this, [this](int connId) {
+        if (auto* ci = connectorItem(connId)) {
+            m_scene->clearSelection();
+            ci->setSelected(true);
+            renameSelection();
+        }
+    });
     connect(item, &DiagramConnectorItem::removeRequested, this, &DiagramView::onRemoveConnectorRequested);
     connect(item, &DiagramConnectorItem::messageDragged, this, [this](int id, int y) { moveMessage(id, y); });
+    connect(item, &DiagramConnectorItem::routeModified, this,
+            [this](int connId, const std::string& beforePath, const std::string& beforeGeom,
+                   const std::string& afterPath, const std::string& afterGeom) {
+                std::vector<ea::editor::LinkRouteChange> changes;
+                changes.push_back({connId, beforePath, beforeGeom, afterPath, afterGeom});
+                if (run(std::make_shared<ea::editor::ChangeLinkRoutesCommand>(editContext(), std::move(changes)))) {
+                    emit diagramGeometryCommitted();
+                }
+            });
     if (item->isSequenceMessage()) refreshActivations();
     emit diagramModified();
 }
@@ -753,6 +788,63 @@ void DiagramView::removeSelection() {
     removeFromDiagram(elementIds, connectorIds);
 }
 
+void DiagramView::confirmAndRemoveSelection() {
+    QList<int> elementIds;
+    QList<int> connectorIds;
+    QString firstName;
+    for (auto* item : m_scene->selectedItems()) {
+        if (auto* elemItem = dynamic_cast<DiagramElementItem*>(item)) {
+            elementIds.append(elemItem->getElementId());
+            if (firstName.isEmpty() && elemItem->getElement()) {
+                firstName = QString::fromStdString(elemItem->getElement()->GetName());
+            }
+        } else if (auto* connItem = dynamic_cast<DiagramConnectorItem*>(item)) {
+            connectorIds.append(connItem->getConnectorId());
+        }
+    }
+    const int total = elementIds.size() + connectorIds.size();
+    if (total == 0) return;
+
+    // Headless automated tests run non-blocking
+    if (QGuiApplication::platformName().compare(QStringLiteral("offscreen"), Qt::CaseInsensitive) == 0) {
+        removeFromDiagram(elementIds, connectorIds);
+        return;
+    }
+
+    QMessageBox box(this);
+    box.setIcon(QMessageBox::Question);
+    box.setWindowTitle("Confirmar eliminación");
+    if (elementIds.size() == 1 && connectorIds.isEmpty() && !firstName.isEmpty()) {
+        box.setText(QString("¿Qué deseas hacer con \"%1\"?").arg(firstName));
+    } else {
+        box.setText(QString("¿Confirmas quitar los %1 elementos seleccionados?").arg(total));
+    }
+    box.setInformativeText(
+        "• «Quitar del diagrama» conserva el elemento en el Explorador del Modelo (deshacible con Ctrl+Z).\n"
+        "• «Eliminar del modelo» borra el elemento permanentemente del repositorio y de todos los diagramas.");
+
+    auto* removeDiagBtn = box.addButton("Quitar del diagrama", QMessageBox::AcceptRole);
+    QPushButton* deleteModelBtn = nullptr;
+    if (!elementIds.isEmpty()) {
+        deleteModelBtn = box.addButton("Eliminar del modelo", QMessageBox::DestructiveRole);
+    }
+    auto* cancelBtn = box.addButton("Cancelar", QMessageBox::RejectRole);
+    cancelBtn->setAutoDefault(false);
+    cancelBtn->setDefault(false);
+    removeDiagBtn->setAutoDefault(true);
+    removeDiagBtn->setDefault(true);
+    box.setDefaultButton(removeDiagBtn);
+    box.setEscapeButton(cancelBtn);
+
+    box.exec();
+    if (box.clickedButton() == removeDiagBtn) {
+        removeFromDiagram(elementIds, connectorIds);
+    } else if (deleteModelBtn && box.clickedButton() == deleteModelBtn) {
+        if (!connectorIds.isEmpty()) removeFromDiagram({}, connectorIds);
+        emit deleteElementsFromModelRequested(elementIds);
+    }
+}
+
 bool DiagramView::modifyElement(int elementId, const QString& description,
                                 const std::function<void(ea::Element&)>& mutation) {
     auto elem = m_repo.GetElementByID(elementId);
@@ -875,7 +967,47 @@ int DiagramView::applyTool(const ea::PaletteTool& tool, const QPointF& scenePos)
 }
 
 int DiagramView::applyToolAtCentre(const ea::PaletteTool& tool) {
-    return applyTool(tool, mapToScene(viewport()->rect().center()));
+    if (!tool.isElement()) {
+        startLinkMode(tool);
+        return 0;
+    }
+
+    // On Sequence/Interaction diagrams, place each new lifeline neatly to the right of existing lifelines
+    // along the top lifeline row instead of stacking them all at the viewport center.
+    if (isInteractionDiagram() && ea::sequence::is_lifeline_kind(tool.element)) {
+        const auto size = ea::sequence::default_symbol_size(tool.element, m_diagram->GetType());
+        double nextX = 120.0;
+        double topY = 48.0;
+        bool hasLifeline = false;
+        for (const auto& [id, item] : m_elementItems) {
+            if (!item || item->symbolStyle() != DiagramElementItem::SymbolStyle::Lifeline) continue;
+            if (!hasLifeline) {
+                topY = item->pos().y();
+                hasLifeline = true;
+            }
+            nextX = std::max(nextX, item->pos().x() + std::max(item->getRect().width(), 120.0) + 80.0);
+        }
+        const QPointF centre(nextX + size.width / 2.0, topY + sequence_symbols::HeadHeight / 2.0);
+        const int id = applyTool(tool, centre);
+        if (auto* created = elementItem(id)) ensureVisible(created, 40, 40);
+        return id;
+    }
+
+    // For other diagrams: start at viewport center, and stagger slightly if another symbol sits right there
+    QPointF pos = mapToScene(viewport()->rect().center());
+    for (int tries = 0; tries < 20; ++tries) {
+        bool occupied = false;
+        for (const auto& [id, item] : m_elementItems) {
+            if (!item) continue;
+            if (std::hypot(item->getCenter().x() - pos.x(), item->getCenter().y() - pos.y()) < 22.0) {
+                occupied = true;
+                break;
+            }
+        }
+        if (!occupied) break;
+        pos += QPointF(28.0, 28.0);
+    }
+    return applyTool(tool, pos);
 }
 
 void DiagramView::dragEnterEvent(QDragEnterEvent* event) {
@@ -1114,8 +1246,86 @@ void DiagramView::mousePressEvent(QMouseEvent* event) {
                 const int messageY = static_cast<int>(std::lround(m_linkStartY));
                 stopLinkMode();
                 if (tool && tool->relationship == ea::ConnectorType::Message && isInteractionDiagram()) {
-                    addMessage(source->getElementId(), item->getElementId(),
-                               static_cast<ea::sequence::MessageSort>(tool->ntype), messageY);
+                    const auto sort = static_cast<ea::sequence::MessageSort>(tool->ntype);
+                    QString chosenName;
+                    bool addOpToTarget = false;
+                    const bool interactive =
+                        QGuiApplication::platformName().compare(QStringLiteral("offscreen"), Qt::CaseInsensitive) != 0;
+                    if (interactive) {
+                        QDialog dlg(this);
+                        dlg.setWindowTitle("Nuevo Mensaje de Secuencia");
+                        dlg.setMinimumWidth(420);
+                        auto* lay = new QVBoxLayout(&dlg);
+                        const QString srcLbl = source->getElement() ? QString::fromStdString(source->getElement()->GetName()) : QStringLiteral("Origen");
+                        const QString dstLbl = item->getElement() ? QString::fromStdString(item->getElement()->GetName()) : QStringLiteral("Destino");
+                        auto* hdr = new QLabel(QString("<b>%1</b> → <b>%2</b>").arg(srcLbl.toHtmlEscaped(), dstLbl.toHtmlEscaped()), &dlg);
+                        ea::gui::setThemedStyleSheet(hdr, "background-color: @surfaceContainer; color: @primary; padding: 6px 10px; border-radius: 6px;");
+                        lay->addWidget(hdr);
+
+                        auto* form = new QFormLayout();
+                        auto* methodCombo = new QComboBox(&dlg);
+                        methodCombo->setEditable(true);
+                        const QStringList ops = EditConnectorDialog::operationsForTarget(m_repo, item->getElementId());
+                        for (const QString& op : ops) methodCombo->addItem(op);
+                        methodCombo->lineEdit()->setPlaceholderText(
+                            ops.isEmpty() ? "Ej. validarMembresia(id) — escribe un método..."
+                                          : "Elige un método del destino o escribe uno nuevo...");
+                        if (!ops.isEmpty() && sort != ea::sequence::MessageSort::Reply) {
+                            methodCombo->setCurrentIndex(0);
+                        } else {
+                            methodCombo->setEditText(QString());
+                        }
+                        form->addRow("Método / Mensaje:", methodCombo);
+                        lay->addLayout(form);
+
+                        auto* addOpCheck = new QCheckBox("Registrar este método en el elemento destino si no existe", &dlg);
+                        addOpCheck->setChecked(sort != ea::sequence::MessageSort::Reply && ops.isEmpty());
+                        lay->addWidget(addOpCheck);
+
+                        auto* btnRow = new QHBoxLayout();
+                        btnRow->addStretch();
+                        auto* cancelBtn = new QPushButton("Cancelar", &dlg);
+                        cancelBtn->setAutoDefault(false);
+                        cancelBtn->setDefault(false);
+                        auto* okBtn = new QPushButton("Crear mensaje", &dlg);
+                        okBtn->setAutoDefault(true);
+                        okBtn->setDefault(true);
+                        ea::gui::setThemedStyleSheet(okBtn, "background-color: @primaryStrong; color: white; font-weight: bold; padding: 6px 14px; border-radius: 6px;");
+                        btnRow->addWidget(cancelBtn);
+                        btnRow->addWidget(okBtn);
+                        lay->addLayout(btnRow);
+
+                        connect(cancelBtn, &QPushButton::clicked, &dlg, &QDialog::reject);
+                        connect(okBtn, &QPushButton::clicked, &dlg, &QDialog::accept);
+                        connect(methodCombo->lineEdit(), &QLineEdit::returnPressed, &dlg, &QDialog::accept);
+                        methodCombo->lineEdit()->setFocus();
+                        methodCombo->lineEdit()->selectAll();
+
+                        if (dlg.exec() != QDialog::Accepted) {
+                            event->accept();
+                            return;
+                        }
+                        chosenName = methodCombo->currentText().trimmed();
+                        addOpToTarget = addOpCheck->isChecked() && !chosenName.isEmpty() && !ops.contains(chosenName);
+                    }
+                    if (addOpToTarget) {
+                        // Extract clean method name before '(' and optional return type after ':'
+                        QString methName = chosenName;
+                        QString retType = QStringLiteral("void");
+                        const int parenPos = methName.indexOf('(');
+                        if (parenPos >= 0) {
+                            const int colonAfter = methName.indexOf(':', parenPos);
+                            if (colonAfter > parenPos) retType = methName.mid(colonAfter + 1).trimmed();
+                            methName = methName.left(parenPos).trimmed();
+                        }
+                        if (!methName.isEmpty()) {
+                            modifyElement(item->getElementId(), QString("Añadir método %1").arg(methName),
+                                          [&methName, &retType](ea::Element& e) {
+                                              e.GetMethods().AddNew(methName.toStdString(), retType.toStdString());
+                                          });
+                        }
+                    }
+                    addMessage(source->getElementId(), item->getElementId(), sort, messageY, chosenName);
                 } else if (tool) {
                     addConnector(source->getElementId(), item->getElementId(), tool->relationship,
                                  QString::fromStdString(tool->stereotype));
@@ -1253,7 +1463,7 @@ void DiagramView::keyPressEvent(QKeyEvent* event) {
         return;
     }
     if (event->key() == Qt::Key_Delete || event->key() == Qt::Key_Backspace) {
-        removeSelection();
+        confirmAndRemoveSelection();
         event->accept();
         return;
     }
@@ -1467,6 +1677,16 @@ bool DiagramView::exportToTikz(const QString& filePath) {
     QSaveFile file(filePath);
     if (!file.open(QIODevice::WriteOnly)) return false;
     const QByteArray bytes = QByteArray::fromStdString(latex);
+    if (file.write(bytes) != bytes.size()) return false;
+    return file.commit();
+}
+
+bool DiagramView::exportToMermaid(const QString& filePath) {
+    if (!m_diagram) return false;
+    const std::string mmd = ea::MermaidExporter::ExportDiagram(*m_diagram, m_repo);
+    QSaveFile file(filePath);
+    if (!file.open(QIODevice::WriteOnly)) return false;
+    const QByteArray bytes = QByteArray::fromStdString(mmd);
     if (file.write(bytes) != bytes.size()) return false;
     return file.commit();
 }

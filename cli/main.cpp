@@ -31,7 +31,7 @@ Commands:
   layout <file.qea> --diagram <id/name> [--algo force|grid] [--save]
       Run automatic layout engine (Force-directed spring or Grid).
 
-  export <file.qea> --diagram <id/name> --format <plantuml|json|xmi> --out <file>
+  export <file.qea> --diagram <id/name> --format <plantuml|mermaid|json|xmi> --out <file>
       Export diagram or package to standard formats.
 
   query <file.qea> "<SQL>"
@@ -270,6 +270,14 @@ int main(int argc, char* argv[]) {
                 std::cout << "Exported diagram PlantUML to: " << out_path << "\n";
             } else {
                 std::cout << uml << "\n";
+            }
+        } else if (format == "mermaid" || format == "mmd") {
+            std::string mmd = ea::MermaidExporter::ExportDiagram(*diag, repo);
+            if (!out_path.empty()) {
+                ea::MermaidExporter::ExportDiagramToFile(*diag, repo, out_path);
+                std::cout << "Exported diagram Mermaid to: " << out_path << "\n";
+            } else {
+                std::cout << mmd << "\n";
             }
         } else if (format == "xmi") {
             auto pkg = repo.GetPackageByID(diag->GetPackageID());

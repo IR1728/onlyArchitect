@@ -9,6 +9,7 @@
 #include <QLabel>
 #include <QPushButton>
 #include <QVBoxLayout>
+#include <functional>
 
 namespace {
 
@@ -28,7 +29,9 @@ QString elementLabel(ea::Repository& repo, int id) {
     return QString("#%1").arg(id);
 }
 
-QStringList operationsForTarget(ea::Repository& repo, int targetId) {
+} // namespace
+
+QStringList EditConnectorDialog::operationsForTarget(ea::Repository& repo, int targetId) {
     QStringList ops;
     auto target = repo.GetElementByID(targetId);
     if (!target) return ops;
@@ -50,10 +53,43 @@ QStringList operationsForTarget(ea::Repository& repo, int targetId) {
     if (target->GetClassifierID() > 0) {
         if (auto cls = repo.GetElementByID(target->GetClassifierID())) collect(*cls);
     }
+
+    // Also match Classes/Interfaces/Components in the model by lifeline name or ":ClassifierName" suffix
+    const QString rawName = QString::fromStdString(target->GetName()).trimmed();
+    QStringList candidateNames;
+    if (!rawName.isEmpty()) candidateNames.append(rawName);
+    const int colonIdx = rawName.indexOf(':');
+    if (colonIdx >= 0) {
+        const QString clsName = rawName.mid(colonIdx + 1).trimmed();
+        if (!clsName.isEmpty() && !candidateNames.contains(clsName, Qt::CaseInsensitive)) {
+            candidateNames.append(clsName);
+        }
+    }
+
+    std::function<void(const ea::Package&)> scanPkg = [&](const ea::Package& pkg) {
+        for (size_t i = 0; i < pkg.GetElements().size(); ++i) {
+            auto e = pkg.GetElements().GetAt(static_cast<short>(i));
+            if (!e || e->GetElementID() == targetId) continue;
+            const auto t = e->GetType();
+            if (t != ea::ObjectType::Class && t != ea::ObjectType::Interface &&
+                t != ea::ObjectType::Component && t != ea::ObjectType::Object) continue;
+            const QString en = QString::fromStdString(e->GetName()).trimmed();
+            for (const QString& cand : candidateNames) {
+                if (en.compare(cand, Qt::CaseInsensitive) == 0) {
+                    collect(*e);
+                    break;
+                }
+            }
+        }
+        for (size_t i = 0; i < pkg.GetPackages().size(); ++i) {
+            if (auto sub = pkg.GetPackages().GetAt(static_cast<short>(i))) scanPkg(*sub);
+        }
+    };
+    for (size_t i = 0; i < repo.GetModels().size(); ++i) {
+        if (auto m = repo.GetModels().GetAt(static_cast<short>(i))) scanPkg(*m);
+    }
     return ops;
 }
-
-} // namespace
 
 EditConnectorDialog::EditConnectorDialog(std::shared_ptr<ea::Connector> conn, ea::Repository& repo, QWidget* parent)
     : QDialog(parent), m_conn(std::move(conn)), m_repo(repo) {
@@ -178,7 +214,11 @@ EditConnectorDialog::EditConnectorDialog(std::shared_ptr<ea::Connector> conn, ea
     auto* btnRow = new QHBoxLayout();
     btnRow->addStretch();
     auto* cancelBtn = new QPushButton("Cancelar", this);
+    cancelBtn->setAutoDefault(false);
+    cancelBtn->setDefault(false);
     auto* saveBtn = new QPushButton("Guardar cambios", this);
+    saveBtn->setAutoDefault(true);
+    saveBtn->setDefault(true);
     ea::gui::M3Icons::decorate(saveBtn, "save", 16);
     ea::gui::setThemedStyleSheet(saveBtn, "QPushButton { background-color: @primaryStrong; color: white; font-weight: bold; padding: 7px 16px; border-radius: 12px; }");
     btnRow->addWidget(cancelBtn);
@@ -187,6 +227,7 @@ EditConnectorDialog::EditConnectorDialog(std::shared_ptr<ea::Connector> conn, ea
 
     connect(cancelBtn, &QPushButton::clicked, this, &QDialog::reject);
     connect(saveBtn, &QPushButton::clicked, this, &EditConnectorDialog::onSave);
+    connect(m_nameCombo->lineEdit(), &QLineEdit::returnPressed, this, &EditConnectorDialog::onSave);
     m_nameCombo->lineEdit()->setFocus();
     m_nameCombo->lineEdit()->selectAll();
 }

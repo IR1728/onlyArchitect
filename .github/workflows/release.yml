@@ -18,11 +18,11 @@ jobs:
       - name: Install dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y build-essential cmake pkg-config libsqlite3-dev libcairo2-dev qt6-base-dev qt6-base-dev-tools qt6-svg-dev libfuse2 file mdbtools
+          sudo apt-get install -y build-essential cmake pkg-config libsqlite3-dev libcairo2-dev qt6-base-dev qt6-base-dev-tools qt6-svg-dev qt6-wayland libfuse2 file mdbtools libssl-dev
       - name: Build & Test
         run: |
           VER="${GITHUB_REF_NAME#v}"
-          if ! echo "$VER" | grep -Eq '^[0-9]+\.[0-9]+'; then VER="1.0.6"; fi
+          if ! echo "$VER" | grep -Eq '^[0-9]+\.[0-9]+'; then VER="1.0.7"; fi
           cmake -B build -DCMAKE_BUILD_TYPE=Release -DONLYARCHITECT_VERSION="$VER"
           cmake --build build -j$(nproc)
           ctest --test-dir build --output-on-failure
@@ -75,19 +75,51 @@ jobs:
           export ARCH=x86_64
           export NO_STRIP=1
           export QMAKE="$(command -v qmake6 || echo /usr/lib/qt6/bin/qmake)"
-          export EXTRA_QT_PLUGINS=svg
+          export EXTRA_QT_PLUGINS="svg;wayland;tls"
           export LDAI_OUTPUT="onlyArchitect-linux-x64.AppImage"
           export LDAI_RUNTIME_FILE="$PWD/runtime-x86_64"
+          SSL_ARGS=""
+          for lib in /usr/lib/x86_64-linux-gnu/libssl.so.3 /usr/lib/x86_64-linux-gnu/libcrypto.so.3; do
+            if [ -f "$lib" ]; then SSL_ARGS="$SSL_ARGS --library $lib"; fi
+          done
+          # Stage AppDir first (deploy libs + Qt plugins), then add custom AppRun and pack cleanly
           ./linuxdeploy-x86_64.AppImage \
             --appdir AppDir \
             --executable AppDir/usr/bin/onlyarchitect-gui \
+            --executable AppDir/usr/bin/onlyarchitect \
+            --executable AppDir/usr/bin/onlyarchitect-server \
             --executable AppDir/usr/bin/mdb-schema \
             --executable AppDir/usr/bin/mdb-tables \
             --executable AppDir/usr/bin/mdb-export \
+            $SSL_ARGS \
             --desktop-file AppDir/usr/share/applications/onlyarchitect.desktop \
             --icon-file AppDir/usr/share/icons/hicolor/scalable/apps/onlyarchitect.svg \
-            --plugin qt \
-            --output appimage
+            --plugin qt
+          # Custom AppRun ensures bundled mdbtools, fonts, Qt plugins, and Wayland/XCB work on every Linux distro
+          rm -f AppDir/AppRun
+          cat > AppDir/AppRun <<'EOF'
+          #!/bin/sh
+          HERE="$(dirname "$(readlink -f "$0")")"
+          export PATH="$HERE/usr/bin:$PATH"
+          export LD_LIBRARY_PATH="$HERE/usr/lib:${LD_LIBRARY_PATH:-}"
+          export QT_PLUGIN_PATH="$HERE/usr/plugins"
+          export ONLYARCHITECT_FONT_DIR="$HERE/usr/share/onlyarchitect/fonts"
+          if [ -z "${QT_QPA_PLATFORM:-}" ]; then
+            export QT_QPA_PLATFORM="xcb;wayland"
+          fi
+          exec "$HERE/usr/bin/onlyarchitect-gui" "$@"
+          EOF
+          chmod 0755 AppDir/AppRun
+          # Verify zero missing shared libraries across all binaries and Qt plugins
+          for bin in AppDir/usr/bin/* AppDir/usr/plugins/*/*.so; do
+            [ -f "$bin" ] || continue
+            if LD_LIBRARY_PATH="$PWD/AppDir/usr/lib" ldd "$bin" 2>/dev/null | grep -q "not found"; then
+              echo "ERROR: Missing shared library in $bin:" >&2
+              LD_LIBRARY_PATH="$PWD/AppDir/usr/lib" ldd "$bin" | grep "not found" >&2
+              exit 1
+            fi
+          done
+          ./linuxdeploy-x86_64.AppImage --appdir AppDir --output appimage
           if [ ! -f onlyArchitect-linux-x64.AppImage ]; then
             mv onlyArchitect*.AppImage onlyArchitect-linux-x64.AppImage
           fi
@@ -110,7 +142,7 @@ jobs:
         run: |
           QT_PREFIX="$(brew --prefix qt@6)"
           VER="${GITHUB_REF_NAME#v}"
-          if ! echo "$VER" | grep -Eq '^[0-9]+\.[0-9]+'; then VER="1.0.6"; fi
+          if ! echo "$VER" | grep -Eq '^[0-9]+\.[0-9]+'; then VER="1.0.7"; fi
           cmake -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$QT_PREFIX" -DONLYARCHITECT_VERSION="$VER"
           cmake --build build -j$(sysctl -n hw.ncpu)
           ctest --test-dir build --output-on-failure
@@ -119,7 +151,7 @@ jobs:
           QT_PREFIX="$(brew --prefix qt@6)"
           MDB_PREFIX="$(brew --prefix mdbtools)"
           VER="${GITHUB_REF_NAME#v}"
-          if ! echo "$VER" | grep -Eq '^[0-9]+\.[0-9]+'; then VER="1.0.6"; fi
+          if ! echo "$VER" | grep -Eq '^[0-9]+\.[0-9]+'; then VER="1.0.7"; fi
           APP_BUNDLE="pkg/onlyArchitect.app"
           mkdir -p "$APP_BUNDLE/Contents/MacOS" "$APP_BUNDLE/Contents/Frameworks" "$APP_BUNDLE/Contents/Resources/fonts"
           cp packaging/macos/Info.plist "$APP_BUNDLE/Contents/Info.plist"
@@ -135,15 +167,30 @@ jobs:
           app = sys.argv[1]
           fw_dir = os.path.join(app, "Contents", "Frameworks")
           macos_dir = os.path.join(app, "Contents", "MacOS")
+          plugins_dir = os.path.join(app, "Contents", "PlugIns")
           os.makedirs(fw_dir, exist_ok=True)
-          queue = [os.path.join(macos_dir, b) for b in ("mdb-schema", "mdb-tables", "mdb-export")]
+          queue = [os.path.join(macos_dir, b) for b in (
+              "onlyarchitect-gui", "onlyarchitect", "onlyarchitect-server",
+              "mdb-schema", "mdb-tables", "mdb-export"
+          )]
+          for root_dir in (fw_dir, plugins_dir):
+              if not os.path.isdir(root_dir):
+                  continue
+              for r, _, files in os.walk(root_dir):
+                  for f in files:
+                      p = os.path.join(r, f)
+                      if not os.path.islink(p) and (f.endswith(".dylib") or f.endswith(".so")):
+                          queue.append(p)
           seen = set()
           while queue:
               target = queue.pop(0)
-              if target in seen:
+              if target in seen or not os.path.isfile(target) or os.path.islink(target):
                   continue
               seen.add(target)
-              out = subprocess.check_output(["otool", "-L", target], text=True)
+              try:
+                  out = subprocess.check_output(["otool", "-L", target], text=True)
+              except subprocess.CalledProcessError:
+                  continue
               for line in out.splitlines()[1:]:
                   dep = line.strip().split(" ", 1)[0]
                   if not (dep.startswith("/opt/homebrew/") or dep.startswith("/usr/local/")):
@@ -156,8 +203,27 @@ jobs:
                       os.chmod(dst, 0o755)
                       subprocess.check_call(["install_name_tool", "-id", f"@loader_path/{base}", dst])
                       queue.append(dst)
-                  rel = f"@executable_path/../Frameworks/{base}" if os.path.dirname(target) == macos_dir else f"@loader_path/{base}"
-                  subprocess.check_call(["install_name_tool", "-change", dep, rel, target])
+                  os.chmod(target, 0o755)
+                  rel = os.path.relpath(dst, os.path.dirname(target))
+                  new_ref = f"@executable_path/../Frameworks/{base}" if os.path.dirname(target) == macos_dir else f"@loader_path/{rel}"
+                  subprocess.check_call(["install_name_tool", "-change", dep, new_ref, target])
+          # Verify ZERO unbundled Homebrew / /usr/local references remain anywhere inside the .app
+          leaks = []
+          for target in seen:
+              try:
+                  out = subprocess.check_output(["otool", "-L", target], text=True)
+              except subprocess.CalledProcessError:
+                  continue
+              for line in out.splitlines()[1:]:
+                  dep = line.strip().split(" ", 1)[0]
+                  if dep.startswith("/opt/homebrew/") or dep.startswith("/usr/local/"):
+                      leaks.append(f"{target} -> {dep}")
+          if leaks:
+              print("ERROR: Unbundled macOS library references found:", file=sys.stderr)
+              for l in leaks:
+                  print("  " + l, file=sys.stderr)
+              sys.exit(1)
+          print(f"Verified {len(seen)} macOS Mach-O binaries/libraries: 0 Homebrew leaks.")
           PY
           codesign --force --deep --sign - "$APP_BUNDLE"
           "$APP_BUNDLE/Contents/MacOS/mdb-schema" --version
@@ -214,7 +280,7 @@ jobs:
         shell: msys2 {0}
         run: |
           VER="${GITHUB_REF_NAME#v}"
-          if ! echo "$VER" | grep -Eq '^[0-9]+\.[0-9]+'; then VER="1.0.6"; fi
+          if ! echo "$VER" | grep -Eq '^[0-9]+\.[0-9]+'; then VER="1.0.7"; fi
           cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DONLYARCHITECT_VERSION="$VER"
           cmake --build build -j$(nproc)
           ctest --test-dir build --output-on-failure
