@@ -250,7 +250,11 @@ void testThemeSwitching() {
 
     // System: follows the platform preference (offscreen reports none -> dark)
     theme.setMode(ThemeMode::System);
+#if QT_VERSION >= QT_VERSION_CHECK(6, 5, 0)
     const bool systemLight = QGuiApplication::styleHints()->colorScheme() == Qt::ColorScheme::Light;
+#else
+    const bool systemLight = false;
+#endif
     assert(m3().isLight == systemLight && theme.isLight() == systemLight);
 
     // Persisted mode is read back
