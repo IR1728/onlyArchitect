@@ -35,10 +35,13 @@
 #include "ea/xmi/Xmi.hpp"
 #include "ea/puml/PumlImport.hpp"
 #include "ea/editor/CanvasGeometry.hpp"
+#include <QCloseEvent>
+#include <QPushButton>
 #include <QSignalBlocker>
 #include <QTimer>
 #include <cmath>
 #include "ea/repository/EapxImporter.hpp"
+#include "ea/repository/EapxWriter.hpp"
 
 namespace {
 
@@ -920,11 +923,29 @@ int findFirstDiagramId(const ea::Package& pkg) {
 } // namespace
 
 bool MainWindow::openFile(const QString& filePath) {
+    if (ea::EapxImporter::IsEapxFile(filePath.toStdString())) {
+        QApplication::setOverrideCursor(Qt::WaitCursor);
+        m_statusLabel->setText(QString("Cargando proyecto MS Access: %1 ...").arg(QFileInfo(filePath).fileName()));
+        QApplication::processEvents();
+        auto res = ea::EapxImporter::ConvertToSqliteDetailed(filePath.toStdString());
+        QApplication::restoreOverrideCursor();
+        if (!res.ok) {
+            m_statusLabel->setText("Error al abrir el repositorio .eapx.");
+            QMessageBox::critical(this, "Error al abrir EAP/EAPX", QString::fromStdString(res.error));
+            return false;
+        }
+        return openFileLinkedEapx(QString::fromStdString(res.outputPath), filePath);
+    }
+    return openFileLinkedEapx(filePath, QString{});
+}
+
+bool MainWindow::openFileLinkedEapx(const QString& workingQeaPath, const QString& sourceEapxPath) {
     QApplication::setOverrideCursor(Qt::WaitCursor);
-    m_statusLabel->setText(QString("Abriendo: %1 ...").arg(QFileInfo(filePath).fileName()));
+    const QString displayPath = sourceEapxPath.isEmpty() ? workingQeaPath : sourceEapxPath;
+    m_statusLabel->setText(QString("Abriendo: %1 ...").arg(QFileInfo(displayPath).fileName()));
     QApplication::processEvents();
 
-    const bool opened = m_repo.OpenFile(filePath.toStdString());
+    const bool opened = m_repo.OpenFile(workingQeaPath.toStdString());
     QApplication::restoreOverrideCursor();
 
     if (!opened) {
@@ -933,8 +954,11 @@ bool MainWindow::openFile(const QString& filePath) {
         return false;
     }
 
-    ea::gui::StartPageWidget::addRecentProject(filePath);
-    setWindowTitle(QString("onlyArchitect Studio — %1").arg(QFileInfo(filePath).fileName()));
+    m_linkedEapxPath = sourceEapxPath;
+    m_eapxDirty = false;
+
+    ea::gui::StartPageWidget::addRecentProject(displayPath);
+    updateWindowTitle();
 
     m_treeWidget->populateTree();
     m_activePackageId = 0;
@@ -949,10 +973,17 @@ bool MainWindow::openFile(const QString& filePath) {
     if (m_modelEdits) m_modelEdits->undoStack()->clear(); // its commands refer to the closed repository
 
     auto counts = m_repo.GetCounts();
-    m_statusLabel->setText(QString("Abierto: %1 (%2 elementos, %3 diagramas)")
-                               .arg(QFileInfo(filePath).fileName())
-                               .arg(counts.elements)
-                               .arg(counts.diagrams));
+    if (!m_linkedEapxPath.isEmpty()) {
+        m_statusLabel->setText(QString("Modo .eapx directo: %1 (%2 elementos, %3 diagramas) — Ctrl+S guarda en el .eapx")
+                                   .arg(QFileInfo(displayPath).fileName())
+                                   .arg(counts.elements)
+                                   .arg(counts.diagrams));
+    } else {
+        m_statusLabel->setText(QString("Abierto: %1 (%2 elementos, %3 diagramas)")
+                                   .arg(QFileInfo(displayPath).fileName())
+                                   .arg(counts.elements)
+                                   .arg(counts.diagrams));
+    }
 
     int firstDiagramId = 0;
     if (counts.diagrams > 0) {
@@ -984,28 +1015,135 @@ bool MainWindow::openFile(const QString& filePath) {
     return true;
 }
 
+void MainWindow::updateWindowTitle() {
+    if (!m_linkedEapxPath.isEmpty()) {
+        const QString dirtyMark = m_eapxDirty ? QStringLiteral(" *") : QString();
+        setWindowTitle(QString("onlyArchitect Studio — %1%2 [Modo .eapx directo]")
+                           .arg(QFileInfo(m_linkedEapxPath).fileName(), dirtyMark));
+    } else if (!m_repo.GetConnectionString().empty()) {
+        setWindowTitle(QString("onlyArchitect Studio — %1")
+                           .arg(QFileInfo(QString::fromStdString(m_repo.GetConnectionString())).fileName()));
+    } else {
+        setWindowTitle(QStringLiteral("onlyArchitect Studio"));
+    }
+}
+
+bool MainWindow::syncLinkedEapx(bool interactive) {
+    if (m_linkedEapxPath.isEmpty() || !m_repo.IsOpen()) return true;
+    const std::string workingDb = m_repo.GetWorkingDbPath();
+    if (workingDb.empty()) return false;
+
+    const QString eapxFileName = QFileInfo(m_linkedEapxPath).fileName();
+    QProgressDialog* progress = nullptr;
+    if (interactive) {
+        progress = new QProgressDialog(
+            QString("Guardando cambios directamente en %1...").arg(eapxFileName),
+            QString(), 0, 0, this);
+        progress->setWindowTitle("Guardando .eapx");
+        progress->setWindowModality(Qt::WindowModal);
+        progress->setMinimumDuration(0);
+        progress->show();
+    }
+
+    QEventLoop loop;
+    ea::EapxWriter::SaveResult res;
+    std::thread worker([&]() {
+        res = ea::EapxWriter::SyncSqliteToEapx(workingDb, m_linkedEapxPath.toStdString());
+        QMetaObject::invokeMethod(&loop, &QEventLoop::quit, Qt::QueuedConnection);
+    });
+    loop.exec();
+    worker.join();
+
+    if (progress) {
+        progress->close();
+        progress->deleteLater();
+    }
+
+    if (!res.ok) {
+        if (interactive) {
+            QMessageBox::warning(
+                this, "Error al guardar en .eapx",
+                QString("No se pudo escribir directamente en <b>%1</b>:<br><br>%2<br><br>"
+                        "Tu archivo .eapx original no fue modificado y tus cambios siguen seguros en la sesión actual.")
+                    .arg(eapxFileName, QString::fromStdString(res.error).toHtmlEscaped()));
+        }
+        return false;
+    }
+
+    m_eapxDirty = false;
+    updateWindowTitle();
+    statusBar()->showMessage(
+        QString("Guardado directo en %1 (respaldo .bak actualizado).").arg(eapxFileName), 5000);
+    return true;
+}
+
+void MainWindow::closeEvent(QCloseEvent* event) {
+    if (!m_linkedEapxPath.isEmpty() && m_eapxDirty && m_repo.IsOpen()) {
+        for (int i = 0; i < m_diagramTabs->count(); ++i) {
+            if (auto* v = qobject_cast<DiagramView*>(m_diagramTabs->widget(i))) {
+                v->saveDiagramLayout();
+            }
+        }
+        QMessageBox box(this);
+        box.setWindowTitle("Guardar cambios en .eapx");
+        box.setIcon(QMessageBox::Question);
+        box.setText(QString("Hay cambios pendientes por guardar en <b>%1</b>.").arg(QFileInfo(m_linkedEapxPath).fileName()));
+        box.setInformativeText("¿Deseas escribir tus cambios directamente en el archivo .eapx antes de salir? "
+                               "(Se conservará un respaldo automático .bak)");
+        auto* saveBtn = box.addButton("Guardar en .eapx", QMessageBox::AcceptRole);
+        auto* discardBtn = box.addButton("Salir sin guardar al .eapx", QMessageBox::DestructiveRole);
+        auto* cancelBtn = box.addButton("Cancelar", QMessageBox::RejectRole);
+        saveBtn->setDefault(true);
+        cancelBtn->setAutoDefault(false);
+        box.exec();
+        if (box.clickedButton() == cancelBtn) {
+            event->ignore();
+            return;
+        }
+        if (box.clickedButton() == saveBtn) {
+            if (!syncLinkedEapx(true)) {
+                event->ignore();
+                return;
+            }
+        }
+        (void)discardBtn;
+    }
+    QMainWindow::closeEvent(event);
+}
+
 void MainWindow::onOpenTriggered() {
     QString path = QFileDialog::getOpenFileName(this, "Abrir Repositorio", "",
-        "Archivos de Repositorio (*.qea *.feap *.eapx *.eap);;Repositorios SQLite (*.qea);;Proyectos Heredados (*.eapx *.eap);;Todos los Archivos (*)");
+        "Archivos de Repositorio (*.qea *.feap *.eapx *.eap);;Repositorios SQLite (*.qea);;Proyectos MS Access (*.eapx *.eap);;Todos los Archivos (*)");
     if (!path.isEmpty()) {
         if (ea::EapxImporter::IsEapxFile(path.toStdString())) {
             const auto fmt = ea::EapxImporter::DetectFormat(path.toStdString());
             QFileInfo fi(path);
             QString suggestedQea = fi.absolutePath() + "/" + fi.completeBaseName() + ".qea";
-            auto btn = QMessageBox::question(this, "Proyecto EAP / EAPX Detectado",
-                QString("El archivo <b>%1</b> usa el formato <b>%2</b>.<br><br>"
-                        "¿Deseas migrarlo al formato moderno SQLite (.qea)?<br>"
-                        "• <b>Sí</b>: Guardar como %3 y abrir.<br>"
-                        "• <b>No</b>: Abrir mediante caché temporal sin modificar tu carpeta.")
-                    .arg(fi.fileName(),
-                         QString::fromStdString(ea::EapxImporter::FormatName(fmt)),
-                         fi.completeBaseName() + ".qea"),
-                QMessageBox::Yes | QMessageBox::No | QMessageBox::Cancel);
-            if (btn == QMessageBox::Cancel) return;
 
-            const std::string targetPath = (btn == QMessageBox::Yes) ? suggestedQea.toStdString() : std::string{};
+            QMessageBox box(this);
+            box.setWindowTitle("Proyecto EAP / EAPX Detectado");
+            box.setIcon(QMessageBox::Question);
+            box.setText(QString("El archivo <b>%1</b> usa el formato <b>%2</b>.")
+                            .arg(fi.fileName(), QString::fromStdString(ea::EapxImporter::FormatName(fmt))));
+            box.setInformativeText(
+                QString("¿Cómo deseas trabajar con este proyecto?<br><br>"
+                        "• <b>Editar .eapx directamente</b>: Al presionar <b>Guardar (Ctrl+S)</b> tus cambios se escriben "
+                        "directamente en <b>%1</b> (creando un respaldo automático <code>.bak</code>) para mantener "
+                        "compatibilidad 100% con Enterprise Architect.<br>"
+                        "• <b>Convertir a .qea</b>: Crea una copia moderna <b>%2</b> en formato SQLite.")
+                    .arg(fi.fileName(), fi.completeBaseName() + ".qea"));
+            auto* directBtn = box.addButton("Editar .eapx directamente", QMessageBox::AcceptRole);
+            box.addButton("Convertir a .qea", QMessageBox::ActionRole);
+            auto* cancelBtn = box.addButton("Cancelar", QMessageBox::RejectRole);
+            directBtn->setDefault(true);
+            cancelBtn->setAutoDefault(false);
+            box.exec();
+            if (box.clickedButton() == cancelBtn || !box.clickedButton()) return;
+
+            const bool directMode = (box.clickedButton() == directBtn);
+            const std::string targetPath = directMode ? std::string{} : suggestedQea.toStdString();
             QProgressDialog progress("Analizando archivo...", QString(), 0, 100, this);
-            progress.setWindowTitle("Migrando proyecto heredado");
+            progress.setWindowTitle(directMode ? "Abriendo proyecto .eapx" : "Migrando proyecto a .qea");
             progress.setWindowModality(Qt::WindowModal);
             progress.setMinimumDuration(0);
             progress.setValue(5);
@@ -1034,7 +1172,8 @@ void MainWindow::onOpenTriggered() {
                 QMessageBox::critical(this, "Error al abrir EAP/EAPX", QString::fromStdString(res.error));
                 return;
             }
-            if (openFile(QString::fromStdString(res.outputPath))) {
+            const QString linked = directMode ? path : QString{};
+            if (openFileLinkedEapx(QString::fromStdString(res.outputPath), linked)) {
                 switchWorkspace(WorkspaceDiagram);
             }
             return;
@@ -1078,10 +1217,23 @@ void MainWindow::onNewTriggered() {
 }
 
 void MainWindow::onSaveTriggered() {
-    auto view = currentDiagramView();
-    if (view && view->saveDiagramLayout()) {
+    bool savedAny = false;
+    for (int i = 0; i < m_diagramTabs->count(); ++i) {
+        if (auto* v = qobject_cast<DiagramView*>(m_diagramTabs->widget(i))) {
+            if (v->saveDiagramLayout()) savedAny = true;
+        }
+    }
+    if (!m_linkedEapxPath.isEmpty()) {
+        if (syncLinkedEapx(true)) {
+            pushTeamSyncIfConnected();
+        }
+        return;
+    }
+    if (savedAny) {
         statusBar()->showMessage("Disposición del diagrama guardada.", 3000);
         pushTeamSyncIfConnected();
+    } else if (m_repo.IsOpen()) {
+        statusBar()->showMessage("Todos los cambios del repositorio están guardados.", 3000);
     }
 }
 
@@ -1671,6 +1823,10 @@ ea::validation::ValidationReport MainWindow::validateModel() {
 void MainWindow::onModelChanged() {
     // The repository keeps its package tree in sync, so redrawing the Model Explorer is enough
     m_treeWidget->populateTree();
+    if (!m_linkedEapxPath.isEmpty() && !m_eapxDirty) {
+        m_eapxDirty = true;
+        updateWindowTitle();
+    }
     scheduleTeamSyncPush();
 }
 

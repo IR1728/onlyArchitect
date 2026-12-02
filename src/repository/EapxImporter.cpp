@@ -658,6 +658,29 @@ EapxImporter::ConversionResult EapxImporter::ConvertToSqliteDetailed(const std::
     for (auto& t : pool) t.join();
 
     sqlite3_exec(db, "COMMIT;", nullptr, nullptr, nullptr);
+
+    // mdb-schema omits PRIMARY KEYs and indexes in SQLite output; add core indexes so
+    // lookups, updates, and ON CONFLICT / uniqueness guarantees work fast and cleanly.
+    static const char* const kPostImportIndexes[] = {
+        "CREATE UNIQUE INDEX IF NOT EXISTS idx_pk_package ON t_package(Package_ID);",
+        "CREATE UNIQUE INDEX IF NOT EXISTS idx_pk_object ON t_object(Object_ID);",
+        "CREATE UNIQUE INDEX IF NOT EXISTS idx_pk_attribute ON t_attribute(ID);",
+        "CREATE UNIQUE INDEX IF NOT EXISTS idx_pk_operation ON t_operation(OperationID);",
+        "CREATE UNIQUE INDEX IF NOT EXISTS idx_pk_connector ON t_connector(Connector_ID);",
+        "CREATE UNIQUE INDEX IF NOT EXISTS idx_pk_diagram ON t_diagram(Diagram_ID);",
+        "CREATE INDEX IF NOT EXISTS idx_object_package ON t_object(Package_ID);",
+        "CREATE INDEX IF NOT EXISTS idx_attribute_object ON t_attribute(Object_ID);",
+        "CREATE INDEX IF NOT EXISTS idx_operation_object ON t_operation(Object_ID);",
+        "CREATE INDEX IF NOT EXISTS idx_opparams_op ON t_operationparams(OperationID);",
+        "CREATE INDEX IF NOT EXISTS idx_connector_start ON t_connector(Start_Object_ID);",
+        "CREATE INDEX IF NOT EXISTS idx_connector_end ON t_connector(End_Object_ID);",
+        "CREATE INDEX IF NOT EXISTS idx_diagobj_diagram ON t_diagramobjects(Diagram_ID);",
+        "CREATE INDEX IF NOT EXISTS idx_diaglink_diagram ON t_diagramlinks(DiagramID);",
+    };
+    for (const char* idxSql : kPostImportIndexes) {
+        sqlite3_exec(db, idxSql, nullptr, nullptr, nullptr);
+    }
+
     sqlite3_exec(db, "PRAGMA journal_mode = DELETE; PRAGMA synchronous = FULL;", nullptr, nullptr, nullptr);
     dbOwner.reset(); // flush and close before the file is renamed
 

@@ -36,6 +36,7 @@ public:
     void CloseFile();
     bool IsOpen() const noexcept;
     const std::string& GetConnectionString() const noexcept;
+    const std::string& GetWorkingDbPath() const noexcept { return m_working_db_path; }
 
     Collection<Package>& GetModels() noexcept { return m_models; }
     const Collection<Package>& GetModels() const noexcept { return m_models; }
@@ -97,6 +98,7 @@ private:
     std::unique_ptr<StorageEngine> m_storage;
     Collection<Package> m_models;
     std::string m_connection_string;
+    std::string m_working_db_path;
     std::string m_last_error;
 };
 

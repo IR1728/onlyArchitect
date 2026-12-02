@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(onlyArchitect VERSION 1.0.7 LANGUAGES CXX)
+project(onlyArchitect VERSION 1.0.8 LANGUAGES CXX)
 
 set(ONLYARCHITECT_VERSION "${PROJECT_VERSION}" CACHE STRING "Application release version string")
 
@@ -73,6 +73,7 @@ set(ONLYARCHITECT_SOURCES
     src/model/Package.cpp
     src/repository/SqliteStorageEngine.cpp
     src/repository/EapxImporter.cpp
+    src/repository/EapxWriter.cpp
     src/repository/Repository.cpp
     src/diagram/DiagramRenderer.cpp
     src/diagram/DiagramLayout.cpp
@@ -105,6 +106,9 @@ add_library(onlyarchitect_core STATIC ${ONLYARCHITECT_SOURCES})
 
 target_include_directories(onlyarchitect_core PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/include
+)
+target_compile_definitions(onlyarchitect_core PUBLIC
+    ONLYARCHITECT_VERSION="${ONLYARCHITECT_VERSION}"
 )
 
 target_link_libraries(onlyarchitect_core PUBLIC

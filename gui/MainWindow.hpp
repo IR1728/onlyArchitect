@@ -50,6 +50,8 @@ public:
     ~MainWindow() override;
 
     bool openFile(const QString& filePath);
+    bool openFileLinkedEapx(const QString& workingQeaPath, const QString& sourceEapxPath);
+    QString linkedEapxPath() const { return m_linkedEapxPath; }
 
     // M3 dynamic color: the seed chosen with Ribbon > Inicio > Visual Style (Nord 8 by default)
     static QColor savedThemeSeed();
@@ -75,6 +77,9 @@ public slots:
     void saveCurrentLayoutAs(const QString& name);
     void openWorkspaceLayoutDialog();
     void chooseThemeSeed();
+
+protected:
+    void closeEvent(QCloseEvent* event) override;
 
 private slots:
     void onOpenTriggered();
@@ -148,6 +153,8 @@ private:
     QUndoStack* activeUndoStack(DiagramView* view) const;
     void revealNewDiagram(const ea::Diagram& diagram, const ea::UmlDiagramKind& kind);
     void showWarning(const QString& title, const QString& text);
+    void updateWindowTitle();
+    bool syncLinkedEapx(bool interactive = true);
 
     ea::Repository m_repo;
 
@@ -220,4 +227,8 @@ private:
     QTimer* m_syncPushTimer{nullptr};
     bool m_applyingRemoteSync{false};
     ea::gui::AutoUpdater* m_autoUpdater{nullptr};
+
+    // Direct .eapx round-trip editing: when non-empty, Ctrl+S writes back to this .eapx
+    QString m_linkedEapxPath;
+    bool m_eapxDirty{false};
 };
