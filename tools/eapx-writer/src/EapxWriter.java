@@ -1,10 +1,13 @@
 import com.healthmarketscience.jackcess.Column;
+import com.healthmarketscience.jackcess.ColumnBuilder;
 import com.healthmarketscience.jackcess.DataType;
 import com.healthmarketscience.jackcess.Database;
 import com.healthmarketscience.jackcess.DatabaseBuilder;
+import com.healthmarketscience.jackcess.IndexBuilder;
 import com.healthmarketscience.jackcess.PropertyMap;
 import com.healthmarketscience.jackcess.Row;
 import com.healthmarketscience.jackcess.Table;
+import com.healthmarketscience.jackcess.TableBuilder;
 
 import java.io.File;
 import java.io.IOException;
@@ -36,6 +39,10 @@ public final class EapxWriter {
     public static void main(String[] args) {
         if (args.length == 1 && ("--version".equals(args[0]) || "-v".equals(args[0]))) {
             System.out.println(VERSION);
+            return;
+        }
+        if (args.length == 1 && "--self-test".equals(args[0])) {
+            runSelfTest();
             return;
         }
         if (args.length != 2) {
@@ -109,6 +116,54 @@ public final class EapxWriter {
             System.err.println("ERROR: " + ex.getClass().getSimpleName() + ": " + ex.getMessage());
             ex.printStackTrace(System.err);
             System.exit(1);
+        }
+    }
+
+    private static void runSelfTest() {
+        Path tmp = null;
+        try {
+            tmp = Files.createTempFile("eapx_writer_selftest_", ".mdb");
+            Files.deleteIfExists(tmp);
+            try (Database db = DatabaseBuilder.create(Database.FileFormat.V2000, tmp.toFile())) {
+                Table t = new TableBuilder("t_object")
+                        .addColumn(new ColumnBuilder("Object_ID", DataType.LONG).setAutoNumber(true))
+                        .addColumn(new ColumnBuilder("Name", DataType.TEXT))
+                        .addColumn(new ColumnBuilder("Note", DataType.MEMO))
+                        .addColumn(new ColumnBuilder("IsActive", DataType.BOOLEAN))
+                        .addIndex(new IndexBuilder(IndexBuilder.PRIMARY_KEY_NAME).addColumns("Object_ID").setPrimaryKey())
+                        .addIndex(new IndexBuilder("idx_name").addColumns("Name"))
+                        .toTable(db);
+                t.addRow(1, "DiseñoOriginal", "Nota inicial", false);
+                t.addRow(2, "ParaBorrar", null, true);
+            }
+            try (Database db = new DatabaseBuilder(tmp.toFile()).setReadOnly(false).open()) {
+                db.setAllowAutoNumberInsert(true);
+                Table t = db.getTable("t_object");
+                List<Object> desired = List.of(
+                        Map.of("Object_ID", 1L, "Name", "DiseñoEditado", "Note", "", "IsActive", 1L),
+                        Map.of("Object_ID", 3L, "Name", "ClaseNuevaÑ", "Note", "Acentos áéíóú", "IsActive", 0L)
+                );
+                int[] counts = syncTable(t, List.of("Object_ID"), desired);
+                if (counts[0] != 1 || counts[1] != 1 || counts[2] != 1) {
+                    throw new IllegalStateException("Unexpected self-test counts: "
+                            + counts[0] + "/" + counts[1] + "/" + counts[2]);
+                }
+            }
+            try (Database db = new DatabaseBuilder(tmp.toFile()).setReadOnly(true).open()) {
+                Table t = db.getTable("t_object");
+                if (t.getRowCount() != 2) {
+                    throw new IllegalStateException("Expected 2 rows after self-test, got " + t.getRowCount());
+                }
+            }
+            System.out.println("SELF-TEST OK (" + VERSION + ")");
+        } catch (Exception ex) {
+            System.err.println("SELF-TEST FAILED: " + ex.getMessage());
+            ex.printStackTrace(System.err);
+            System.exit(1);
+        } finally {
+            if (tmp != null) {
+                try { Files.deleteIfExists(tmp); } catch (IOException ignored) {}
+            }
         }
     }
 

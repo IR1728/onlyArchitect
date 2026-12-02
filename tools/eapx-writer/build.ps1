@@ -36,6 +36,7 @@ if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 $MetaDst = Join-Path $ClassesDir "META-INF\native-image"
 New-Item -ItemType Directory -Force -Path $MetaDst | Out-Null
 Copy-Item (Join-Path $PSScriptRoot "src\META-INF\native-image\reflect-config.json") $MetaDst -Force
+Copy-Item (Join-Path $PSScriptRoot "src\META-INF\native-image\resource-config.json") $MetaDst -Force
 
 $AppJar = Join-Path $OutDir "eapx-writer.jar"
 & jar --create --file $AppJar --main-class EapxWriter -C $ClassesDir .
@@ -49,6 +50,7 @@ if ($NativeImage) {
         --no-fallback `
         -O2 `
         -H:+AddAllCharsets `
+        "-H:IncludeResources=com/healthmarketscience/jackcess/.*" `
         "-Dorg.apache.commons.logging.Log=org.apache.commons.logging.impl.NoOpLog" `
         -cp "$AppJar;$Cp" `
         EapxWriter `
@@ -56,8 +58,12 @@ if ($NativeImage) {
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
     & "$BinOut.exe" --version
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+    & "$BinOut.exe" --self-test
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 } else {
     Write-Host "native-image not found; testing JAR fallback..."
     & java -cp "$AppJar;$Cp" EapxWriter --version
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+    & java -cp "$AppJar;$Cp" EapxWriter --self-test
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 }

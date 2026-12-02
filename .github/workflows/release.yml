@@ -118,6 +118,14 @@ jobs:
           if [ -z "${QT_QPA_PLATFORM:-}" ]; then
             export QT_QPA_PLATFORM="xcb;wayland"
           fi
+          if [ -z "${SSL_CERT_FILE:-}" ]; then
+            for ca in /etc/ssl/certs/ca-certificates.crt /etc/pki/tls/certs/ca-bundle.crt /etc/ssl/ca-bundle.pem; do
+              if [ -f "$ca" ]; then
+                export SSL_CERT_FILE="$ca"
+                break
+              fi
+            done
+          fi
           exec "$HERE/usr/bin/onlyarchitect-gui" "$@"
           EOF
           chmod 0755 AppDir/AppRun
@@ -125,6 +133,7 @@ jobs:
           test -f AppDir/usr/lib/libssl.so.3 || { echo "ERROR: Missing libssl.so.3" >&2; exit 1; }
           test -f AppDir/usr/lib/libcrypto.so.3 || { echo "ERROR: Missing libcrypto.so.3" >&2; exit 1; }
           LD_LIBRARY_PATH="$PWD/AppDir/usr/lib" AppDir/usr/bin/eapx-writer --version
+          LD_LIBRARY_PATH="$PWD/AppDir/usr/lib" AppDir/usr/bin/eapx-writer --self-test
           LD_LIBRARY_PATH="$PWD/AppDir/usr/lib" AppDir/usr/bin/mdb-schema --version
           for bin in AppDir/usr/bin/* AppDir/usr/plugins/*/*.so; do
             [ -f "$bin" ] || continue
@@ -252,6 +261,7 @@ jobs:
           codesign --force --deep --sign - "$APP_BUNDLE"
           "$APP_BUNDLE/Contents/MacOS/mdb-schema" --version
           "$APP_BUNDLE/Contents/MacOS/eapx-writer" --version
+          "$APP_BUNDLE/Contents/MacOS/eapx-writer" --self-test
           mkdir -p dmg_stage
           cp -R "$APP_BUNDLE" dmg_stage/
           ln -s /Applications dmg_stage/Applications
@@ -350,6 +360,7 @@ jobs:
           # Verify bundled tools execute and ZERO non-system Windows DLLs are missing
           ./pkg/onlyArchitect-windows-x64/mdb-schema.exe --version
           ./pkg/onlyArchitect-windows-x64/eapx-writer.exe --version
+          ./pkg/onlyArchitect-windows-x64/eapx-writer.exe --self-test
           python3 - pkg/onlyArchitect-windows-x64 <<'PY'
           import os, struct, sys
           root = sys.argv[1]

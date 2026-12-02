@@ -41,6 +41,7 @@ echo "Compiling EapxWriter.java..."
 javac --release 17 -encoding UTF-8 -cp "$CP" -d "$CLASSES_DIR" "$SCRIPT_DIR/src/EapxWriter.java"
 mkdir -p "$CLASSES_DIR/META-INF/native-image"
 cp "$SCRIPT_DIR/src/META-INF/native-image/reflect-config.json" "$CLASSES_DIR/META-INF/native-image/"
+cp "$SCRIPT_DIR/src/META-INF/native-image/resource-config.json" "$CLASSES_DIR/META-INF/native-image/"
 
 jar --create --file "$OUT_DIR/eapx-writer.jar" --main-class EapxWriter -C "$CLASSES_DIR" .
 
@@ -52,12 +53,15 @@ if command -v native-image >/dev/null 2>&1; then
     --no-fallback \
     -O2 \
     -H:+AddAllCharsets \
+    "-H:IncludeResources=com/healthmarketscience/jackcess/.*" \
     -Dorg.apache.commons.logging.Log=org.apache.commons.logging.impl.NoOpLog \
     -cp "${OUT_DIR}/eapx-writer.jar${SEP}${CP}" \
     EapxWriter \
     -o "$OUT_DIR/$BIN_NAME"
   "$OUT_DIR/$BIN_NAME" --version
+  "$OUT_DIR/$BIN_NAME" --self-test
 else
   echo "native-image not found; built runnable JAR at $OUT_DIR/eapx-writer.jar"
   java -cp "${OUT_DIR}/eapx-writer.jar${SEP}${CP}" EapxWriter --version
+  java -cp "${OUT_DIR}/eapx-writer.jar${SEP}${CP}" EapxWriter --self-test
 fi
