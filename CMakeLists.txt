@@ -104,6 +104,7 @@ set(ONLYARCHITECT_SOURCES
     src/validation/ModelValidator.cpp
     src/export/Exporters.cpp
     src/export/ModelDocExporter.cpp
+    src/export/ProjectExport.cpp
     src/tikz/TikzDocument.cpp
     src/desktop/DesktopAnalysisService.cpp
     src/desktop/CollaborationService.cpp
@@ -239,6 +240,8 @@ set(ONLYARCHITECT_GUI_CORE_SOURCES
     gui/EditConnectorDialog.hpp
     gui/EditConnectorDialog.cpp
     gui/MultiplicityCombo.cpp
+    gui/ProjectExport.cpp
+    gui/ProjectExportDialog.cpp
     gui/EapToQeaTransferDialog.hpp
     gui/EapToQeaTransferDialog.cpp
     gui/SqlConsoleWidget.hpp

@@ -1,4 +1,5 @@
 #include "DiagramView.hpp"
+#include <QBuffer>
 #include "DarkTheme.hpp"
 #include "M3Icons.hpp"
 #include "UndoableEdit.hpp"
@@ -1697,39 +1698,63 @@ void DiagramView::autoFitElementSizes() {
     }
 }
 
-void DiagramView::exportToSvg(const QString& filePath) {
-    if (!m_diagram || !m_scene) return;
+QRectF DiagramView::exportSourceRect() const {
+    QRectF bounds = m_scene ? m_scene->itemsBoundingRect() : QRectF();
+    if (bounds.isEmpty()) bounds = QRectF(0, 0, 800, 600);
+    constexpr qreal margin = 36.0;
+    constexpr qreal titleBand = 46.0;
+    return bounds.adjusted(-margin, -(margin + titleBand), margin, margin);
+}
+
+QSizeF DiagramView::exportSize() const { return exportSourceRect().size(); }
+
+// The diagram as every export shows it: page background, title, the canvas without selection marks;
+// drawn at (0,0) in scene units (the caller scales the painter)
+void DiagramView::paintExport(QPainter& painter) {
+    if (!m_scene) return;
     const auto savedSelection = m_scene->selectedItems();
     m_scene->clearSelection();
-
-    QRectF bounds = m_scene->itemsBoundingRect();
-    if (bounds.isEmpty()) bounds = QRectF(0, 0, 800, 600);
-    const qreal margin = 36.0;
-    const qreal titleBand = 46.0;
-    const QRectF sourceRect = bounds.adjusted(-margin, -(margin + titleBand), margin, margin);
-
-    QSvgGenerator generator;
-    generator.setFileName(filePath);
-    generator.setSize(sourceRect.size().toSize());
-    generator.setViewBox(QRectF(0, 0, sourceRect.width(), sourceRect.height()));
-    generator.setTitle(m_diagramName);
-    generator.setDescription(QStringLiteral("Exported by onlyArchitect Studio"));
-
-    QPainter painter(&generator);
+    const QRectF source = exportSourceRect();
+    const QRectF target(0, 0, source.width(), source.height());
     painter.setRenderHint(QPainter::Antialiasing, true);
     painter.setRenderHint(QPainter::TextAntialiasing, true);
-    painter.fillRect(QRectF(0, 0, sourceRect.width(), sourceRect.height()), ea::gui::m3().surfaceLowest);
+    painter.setRenderHint(QPainter::SmoothPixmapTransform, true);
+    painter.fillRect(target, ea::gui::m3().surfaceLowest);
     if (!m_diagramName.isEmpty()) {
         painter.setFont(ea::gui::M3Typography::headlineMedium());
         painter.setPen(ea::gui::m3().onSurfaceVariant);
         painter.drawText(QPointF(24.0, 34.0), m_diagramName);
     }
-    m_scene->render(&painter, QRectF(0, 0, sourceRect.width(), sourceRect.height()), sourceRect);
-    painter.end();
-
+    m_scene->render(&painter, target, source);
     for (auto* item : savedSelection) {
         if (item) item->setSelected(true);
     }
+}
+
+void DiagramView::writeSvg(QIODevice* device, const QString& fileName) {
+    const QSizeF size = exportSize();
+    QSvgGenerator generator;
+    if (device) generator.setOutputDevice(device);
+    else generator.setFileName(fileName);
+    generator.setSize(size.toSize());
+    generator.setViewBox(QRectF(QPointF(0, 0), size));
+    generator.setTitle(m_diagramName);
+    generator.setDescription(QStringLiteral("Exported by onlyArchitect Studio"));
+    QPainter painter(&generator);
+    paintExport(painter);
+}
+
+void DiagramView::exportToSvg(const QString& filePath) {
+    if (!m_diagram || !m_scene) return;
+    writeSvg(nullptr, filePath);
+}
+
+QByteArray DiagramView::svgMarkup() {
+    if (!m_diagram || !m_scene) return {};
+    QBuffer buffer;
+    buffer.open(QIODevice::WriteOnly);
+    writeSvg(&buffer, {});
+    return buffer.data();
 }
 
 bool DiagramView::exportToTikz(const QString& filePath) {
@@ -1759,42 +1784,18 @@ bool DiagramView::exportToMermaid(const QString& filePath) {
 
 void DiagramView::exportToPng(const QString& filePath) {
     if (!m_diagram || !m_scene) return;
-    const auto savedSelection = m_scene->selectedItems();
-    m_scene->clearSelection();
-
-    QRectF bounds = m_scene->itemsBoundingRect();
-    if (bounds.isEmpty()) bounds = QRectF(0, 0, 800, 600);
-    const qreal margin = 36.0;
-    const qreal titleBand = 46.0;
-    const QRectF sourceRect = bounds.adjusted(-margin, -(margin + titleBand), margin, margin);
-
+    const QSizeF size = exportSize();
     // 2x HiDPI crisp export (capped at 8192 px on longest edge to avoid huge allocations)
     qreal scale = 2.0;
-    const qreal maxDim = std::max(sourceRect.width(), sourceRect.height());
+    const qreal maxDim = std::max(size.width(), size.height());
     if (maxDim * scale > 8192.0) scale = 8192.0 / maxDim;
-
-    const QSize pixelSize(std::max(1, static_cast<int>(std::ceil(sourceRect.width() * scale))),
-                          std::max(1, static_cast<int>(std::ceil(sourceRect.height() * scale))));
+    const QSize pixelSize(std::max(1, static_cast<int>(std::ceil(size.width() * scale))),
+                          std::max(1, static_cast<int>(std::ceil(size.height() * scale))));
     QImage image(pixelSize, QImage::Format_ARGB32);
     image.fill(ea::gui::m3().surfaceLowest);
-
     QPainter painter(&image);
-    painter.setRenderHint(QPainter::Antialiasing, true);
-    painter.setRenderHint(QPainter::TextAntialiasing, true);
-    painter.setRenderHint(QPainter::SmoothPixmapTransform, true);
     painter.scale(scale, scale);
-
-    if (!m_diagramName.isEmpty()) {
-        painter.setFont(ea::gui::M3Typography::headlineMedium());
-        painter.setPen(ea::gui::m3().onSurfaceVariant);
-        painter.drawText(QPointF(24.0, 34.0), m_diagramName);
-    }
-    m_scene->render(&painter, QRectF(0, 0, sourceRect.width(), sourceRect.height()), sourceRect);
+    paintExport(painter);
     painter.end();
-
     image.save(filePath, "PNG");
-
-    for (auto* item : savedSelection) {
-        if (item) item->setSelected(true);
-    }
 }

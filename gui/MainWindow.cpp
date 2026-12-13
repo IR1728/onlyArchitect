@@ -1,4 +1,7 @@
 #include "MainWindow.hpp"
+#include <QUrl>
+#include <QDesktopServices>
+#include "ProjectExportDialog.hpp"
 #include <QColorDialog>
 #include <QSettings>
 #include "DarkTheme.hpp"
@@ -447,6 +450,7 @@ void MainWindow::connectRibbonCommands() {
     connect(m_ribbonBar, &Ribbon::exportPlantUmlClicked, this, &MainWindow::onExportPlantUmlTriggered);
     connect(m_ribbonBar, &Ribbon::exportJsonClicked, this, &MainWindow::onExportJsonTriggered);
     connect(m_ribbonBar, &Ribbon::exportXmiClicked, this, &MainWindow::onExportXmiTriggered);
+    connect(m_ribbonBar, &Ribbon::exportProjectClicked, this, &MainWindow::onExportProjectTriggered);
     connect(m_ribbonBar, &Ribbon::importXmiClicked, this, &MainWindow::onImportXmiTriggered);
     connect(m_ribbonBar, &Ribbon::importPlantUmlClicked, this, &MainWindow::onImportPlantUmlTriggered);
 }
@@ -1285,6 +1289,45 @@ void MainWindow::onExportPlantUmlTriggered() {
             ea::PlantUMLExporter::ExportDiagramToFile(*view->getDiagram(), m_repo, path.toStdString());
         }
     }
+}
+
+void MainWindow::onExportProjectTriggered() {
+    if (!m_repo.IsOpen()) {
+        showWarning("Exportar proyecto", "Abre un repositorio (.qea) antes de exportar el proyecto.");
+        return;
+    }
+    ea::gui::ProjectExportDialog dialog(m_repo, this);
+    if (dialog.exec() != QDialog::Accepted) return;
+    const auto options = dialog.options();
+
+    QProgressDialog progress("Exportando diagramas...", "Cancelar", 0, 0, this);
+    progress.setWindowTitle("Exportar proyecto");
+    progress.setWindowModality(Qt::WindowModal);
+    progress.setMinimumDuration(300);
+    const auto report = ea::gui::exportProject(m_repo, options, [&progress](int done, int total) {
+        progress.setMaximum(total);
+        progress.setValue(done);
+        QApplication::processEvents();
+        return !progress.wasCanceled();
+    });
+    progress.close();
+
+    if (report.cancelled) {
+        statusBar()->showMessage("Exportación del proyecto cancelada", 4000);
+        return;
+    }
+    if (!report.written) {
+        showWarning("Exportar proyecto", "No se pudo escribir " + options.filePath);
+        return;
+    }
+    QString text = QString("%1 diagramas exportados en un archivo:\n%2").arg(report.exported).arg(options.filePath);
+    if (!report.failed.isEmpty()) text += "\n\nNo se pudieron incluir:\n• " + report.failed.join("\n• ");
+    QMessageBox box(report.failed.isEmpty() ? QMessageBox::Information : QMessageBox::Warning, "Exportar proyecto", text,
+                    QMessageBox::Close, this);
+    auto* openBtn = box.addButton("Abrir archivo", QMessageBox::ActionRole);
+    box.exec();
+    if (box.clickedButton() == openBtn) QDesktopServices::openUrl(QUrl::fromLocalFile(options.filePath));
+    statusBar()->showMessage(QString("Proyecto exportado: %1").arg(QFileInfo(options.filePath).fileName()), 5000);
 }
 
 void MainWindow::onExportJsonTriggered() {

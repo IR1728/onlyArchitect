@@ -108,6 +108,7 @@ signals:
     void importPlantUmlClicked();
     void exportJsonClicked();
     void exportXmiClicked();
+    void exportProjectClicked(); // every diagram of the project, one file each
     void importXmiClicked();
 
 public slots:

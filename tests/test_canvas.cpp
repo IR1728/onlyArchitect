@@ -17,6 +17,8 @@
 #include <iostream>
 #include "ea/repository/Repository.hpp"
 #include "gui/DiagramConnectorItem.hpp"
+#include <fstream>
+#include "gui/ProjectExport.hpp"
 #include "ea/diagram/DiagramRenderer.hpp"
 #include "ea/diagram/ObjectStyle.hpp"
 #include "gui/DiagramView.hpp"
@@ -260,6 +262,72 @@ int main(int argc, char* argv[]) {
         assert(styleOf(loose).find("BCol") == std::string::npos && styleOf(loose).find("LCol") == std::string::npos);
     }
     std::cout << "  ✓ Symbol colors: fill / outline for the selection, one undo step, SVG export, reset\n";
+
+    // 5d. Export the whole project into ONE file: PDF, HTML, LaTeX, PlantUML, Markdown + Mermaid
+    {
+        namespace pe = ea::project_export;
+        const fs::path dir = fs::temp_directory_path() / "onlyarchitect_project_export";
+        fs::remove_all(dir);
+        fs::create_directories(dir);
+        ea::Repository proj;
+        assert(proj.CreateRepository((dir / "Tienda.qea").string()));
+        const int model = proj.GetModels().GetAt(0)->GetPackageID();
+        auto ventas = proj.CreatePackage(model, "Ventas");
+        assert(ventas);
+        auto d1 = proj.CreateDiagram(ventas->GetPackageID(), "Pedido", ea::DiagramType::Logical);
+        proj.CreateDiagram(ventas->GetPackageID(), "Cobro & envío", ea::DiagramType::Logical);
+        proj.CreateDiagram(model, "Flujo", ea::DiagramType::Activity);
+        ea::Element cls; cls.SetType(ea::ObjectType::Class); cls.SetName("Factura"); cls.SetPackageID(ventas->GetPackageID());
+        auto el = proj.AddElement(cls);
+        auto obj = std::make_shared<ea::DiagramObject>();
+        obj->SetElementID(el->GetElementID()); obj->SetLeft(10); obj->SetTop(-10); obj->SetRight(190); obj->SetBottom(-110);
+        proj.AddElementToDiagram(*d1, obj);
+        assert(proj.SaveDiagram(*d1));
+
+        const auto targets = pe::diagrams(proj.GetModels());
+        assert(targets.size() == 3 && targets[0].title == "Flujo" && targets[1].packagePath.ends_with("/ Ventas"));
+
+        const auto read = [](const fs::path& f) {
+            std::ifstream in(f, std::ios::binary);
+            return std::string((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+        };
+        const auto run = [&](pe::Format format, const char* name) {
+            int calls = 0;
+            const auto r = ea::gui::exportProject(proj, {format, QString::fromStdString((dir / name).string())},
+                                                  [&calls](int, int) { ++calls; return true; });
+            assert(r.total == 3 && r.exported == 3 && r.failed.isEmpty() && r.written && calls == 3);
+            assert(fs::is_regular_file(dir / name) && "exactly one file");
+            return read(dir / name);
+        };
+        const std::string pdf = run(pe::Format::Pdf, "p.pdf");
+        assert(pdf.starts_with("%PDF") && pdf.find("%%EOF") != std::string::npos);
+        const std::string html = run(pe::Format::Html, "p.html");
+        size_t svgs = 0;
+        for (size_t at = html.find("<svg"); at != std::string::npos; at = html.find("<svg", at + 1)) ++svgs;
+        assert(svgs == 3 && html.find("<?xml") == std::string::npos && html.find("Factura") != std::string::npos);
+        assert(html.find("Cobro &amp; envío") != std::string::npos && html.find("href=\"#d") != std::string::npos);
+        const std::string tex = run(pe::Format::TikZ, "p.tex");
+        size_t pics = 0;
+        for (size_t at = tex.find("\\begin{tikzpicture}"); at != std::string::npos; at = tex.find("\\begin{tikzpicture}", at + 1)) ++pics;
+        assert(pics == 3 && tex.find("\\documentclass") == tex.rfind("\\documentclass") && "one document");
+        assert(tex.find("Cobro \\& envío") != std::string::npos);
+        const std::string puml = run(pe::Format::PlantUml, "p.puml");
+        size_t blocks = 0;
+        for (size_t at = puml.find("@startuml"); at != std::string::npos; at = puml.find("@startuml", at + 1)) ++blocks;
+        assert(blocks == 3);
+        const std::string md = run(pe::Format::Mermaid, "p.md");
+        size_t fences = 0;
+        for (size_t at = md.find("```mermaid"); at != std::string::npos; at = md.find("```mermaid", at + 1)) ++fences;
+        assert(fences == 3 && md.find("### Pedido") != std::string::npos && md.find("/ Ventas\n") != std::string::npos);
+
+        // cancelling leaves no file, and keeps an older one intact
+        const auto cancelled = ea::gui::exportProject(proj, {pe::Format::Pdf, QString::fromStdString((dir / "p.pdf").string())},
+                                                      [](int, int) { return false; });
+        assert(cancelled.cancelled && !cancelled.written && read(dir / "p.pdf") == pdf);
+        proj.CloseFile();
+        fs::remove_all(dir);
+    }
+    std::cout << "  ✓ Project export: one file (PDF, HTML, LaTeX, PlantUML, Mermaid), tree order, cancel keeps old file\n";
 
     // 6. Activity container detection, ExceptionHandler/InterruptFlow types, and initial zoom floor
     assert(ea::object_type_from_string("ExceptionHandler") == ea::ObjectType::ExceptionHandler);
