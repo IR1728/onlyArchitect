@@ -101,7 +101,7 @@ void ModelTreeWidget::populateTree() {
     m_tree->setUpdatesEnabled(false);
     m_tree->clear();
     for (size_t i = 0; i < m_repo.GetModels().size(); ++i) {
-        auto m = m_repo.GetModels().GetAt(static_cast<short>(i));
+        const auto& m = m_repo.GetModels()[i];
         if (!m) continue;
 
         auto rootItem = new QTreeWidgetItem(m_tree);
@@ -119,7 +119,7 @@ void ModelTreeWidget::populateTree() {
 void ModelTreeWidget::addPackageToTree(QTreeWidgetItem* parentItem, const ea::Package& pkg) {
     // 1. Add Diagrams
     for (size_t i = 0; i < pkg.GetDiagrams().size(); ++i) {
-        auto d = pkg.GetDiagrams().GetAt(static_cast<short>(i));
+        const auto& d = pkg.GetDiagrams()[i];
         if (!d) continue;
 
         auto dItem = new QTreeWidgetItem(parentItem);
@@ -135,7 +135,7 @@ void ModelTreeWidget::addPackageToTree(QTreeWidgetItem* parentItem, const ea::Pa
     std::unordered_set<std::string> childPackageGuids;
     for (const auto& child : pkg.GetPackages()) if (child) childPackageGuids.insert(child->GetPackageGUID());
     for (size_t i = 0; i < pkg.GetElements().size(); ++i) {
-        auto elem = pkg.GetElements().GetAt(static_cast<short>(i));
+        const auto& elem = pkg.GetElements()[i];
         if (!elem) continue;
         if (elem->GetType() == ea::ObjectType::Package && childPackageGuids.count(elem->GetElementGUID())) continue;
 
@@ -149,7 +149,7 @@ void ModelTreeWidget::addPackageToTree(QTreeWidgetItem* parentItem, const ea::Pa
 
     // 3. Add Sub-packages
     for (size_t i = 0; i < pkg.GetPackages().size(); ++i) {
-        auto sub = pkg.GetPackages().GetAt(static_cast<short>(i));
+        const auto& sub = pkg.GetPackages()[i];
         if (!sub) continue;
 
         auto pItem = new QTreeWidgetItem(parentItem);

@@ -18,7 +18,7 @@ void writePackageMarkdown(const Package& pkg, int depth, std::ostringstream& out
     if (!pkg.GetDiagrams().empty()) {
         out << "**Diagramas:**\n\n";
         for (size_t i = 0; i < pkg.GetDiagrams().size(); ++i) {
-            if (auto d = pkg.GetDiagrams().GetAt(static_cast<short>(i))) {
+            if (auto d = pkg.GetDiagrams()[i]) {
                 out << "- **" << d->GetName() << "** (`" << to_string(d->GetType()) << "`, "
                     << d->GetDiagramObjects().size() << " elementos, "
                     << d->GetDiagramLinks().size() << " enlaces)\n";
@@ -33,7 +33,7 @@ void writePackageMarkdown(const Package& pkg, int depth, std::ostringstream& out
     }
 
     for (size_t i = 0; i < pkg.GetElements().size(); ++i) {
-        auto elem = pkg.GetElements().GetAt(static_cast<short>(i));
+        const auto& elem = pkg.GetElements()[i];
         if (!elem) continue;
         if (elem->GetType() == ObjectType::Package && childPkgGuids.count(elem->GetElementGUID())) continue;
 
@@ -51,7 +51,7 @@ void writePackageMarkdown(const Package& pkg, int depth, std::ostringstream& out
         if (!elem->GetAttributes().empty()) {
             out << "  - *Atributos:* ";
             for (size_t a = 0; a < elem->GetAttributes().size(); ++a) {
-                if (auto attr = elem->GetAttributes().GetAt(static_cast<short>(a))) {
+                if (auto attr = elem->GetAttributes()[a]) {
                     if (a > 0) out << ", ";
                     out << "`" << editor::visibility_symbol(attr->GetVisibility()) << attr->GetName();
                     if (!attr->GetType().empty()) out << ": " << attr->GetType();
@@ -64,7 +64,7 @@ void writePackageMarkdown(const Package& pkg, int depth, std::ostringstream& out
         if (!elem->GetMethods().empty()) {
             out << "  - *Operaciones:* ";
             for (size_t m = 0; m < elem->GetMethods().size(); ++m) {
-                if (auto meth = elem->GetMethods().GetAt(static_cast<short>(m))) {
+                if (auto meth = elem->GetMethods()[m]) {
                     if (m > 0) out << ", ";
                     out << "`" << editor::visibility_symbol(meth->GetVisibility()) << meth->GetName()
                         << "(" << editor::format_parameters(meth->GetParameters()) << ")";
@@ -81,7 +81,7 @@ void writePackageMarkdown(const Package& pkg, int depth, std::ostringstream& out
     }
 
     for (size_t i = 0; i < pkg.GetPackages().size(); ++i) {
-        if (auto sub = pkg.GetPackages().GetAt(static_cast<short>(i))) {
+        if (auto sub = pkg.GetPackages()[i]) {
             writePackageMarkdown(*sub, depth + 1, out);
         }
     }
@@ -109,7 +109,7 @@ std::string ModelDocExporter::exportMarkdown(Repository& repo) {
     out << "---\n\n";
 
     for (size_t i = 0; i < repo.GetModels().size(); ++i) {
-        if (auto m = repo.GetModels().GetAt(static_cast<short>(i))) {
+        if (auto m = repo.GetModels()[i]) {
             writePackageMarkdown(*m, 0, out);
         }
     }

@@ -33,7 +33,7 @@ void DiagramLayout::GridLayout(Diagram& diagram, int columns, int cell_w, int ce
     int start_y = -50;
 
     for (size_t i = 0; i < diagram.GetDiagramObjects().size(); ++i) {
-        auto obj = diagram.GetDiagramObjects().GetAt(static_cast<short>(i));
+        const auto& obj = diagram.GetDiagramObjects()[i];
         if (!obj) continue;
 
         int w = obj->GetWidth() > 0 ? obj->GetWidth() : 120;
@@ -72,7 +72,7 @@ void DiagramLayout::ForceDirectedLayout(Diagram& diagram, Repository& repo, int 
     std::unordered_map<int, size_t> elem_to_node;
 
     for (size_t i = 0; i < diagram.GetDiagramObjects().size(); ++i) {
-        auto dobj = diagram.GetDiagramObjects().GetAt(static_cast<short>(i));
+        const auto& dobj = diagram.GetDiagramObjects()[i];
         if (!dobj) continue;
 
         Node n;
@@ -117,7 +117,7 @@ void DiagramLayout::ForceDirectedLayout(Diagram& diagram, Repository& repo, int 
 
         // 2. Attraction along connectors
         for (size_t i = 0; i < diagram.GetDiagramLinks().size(); ++i) {
-            auto link = diagram.GetDiagramLinks().GetAt(static_cast<short>(i));
+            const auto& link = diagram.GetDiagramLinks()[i];
             if (!link) continue;
             auto conn = repo.GetConnectorByID(link->GetConnectorID());
             if (!conn) continue;

@@ -1399,7 +1399,7 @@ void DiagramView::autoFitElementSizes() {
         if (nAttrs > 0) {
             idealH += 12.0 + static_cast<qreal>(nAttrs) * 18.0;
             for (size_t i = 0; i < nAttrs; ++i) {
-                if (auto a = elem->GetAttributes().GetAt(static_cast<short>(i))) {
+                if (auto a = elem->GetAttributes()[i]) {
                     QString line = QString::fromStdString(a->GetName());
                     if (!a->GetType().empty()) line += " : " + QString::fromStdString(a->GetType());
                     idealW = std::max(idealW, monoFm.horizontalAdvance(line) + 38.0);
@@ -1409,7 +1409,7 @@ void DiagramView::autoFitElementSizes() {
         if (nMeths > 0) {
             idealH += 14.0 + static_cast<qreal>(nMeths) * 18.0;
             for (size_t i = 0; i < nMeths; ++i) {
-                if (auto m = elem->GetMethods().GetAt(static_cast<short>(i))) {
+                if (auto m = elem->GetMethods()[i]) {
                     QString line = QString::fromStdString(m->GetName()) + "()";
                     if (!m->GetReturnType().empty()) line += " : " + QString::fromStdString(m->GetReturnType());
                     idealW = std::max(idealW, monoFm.horizontalAdvance(line) + 38.0);

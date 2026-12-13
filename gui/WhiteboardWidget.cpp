@@ -297,11 +297,11 @@ std::shared_ptr<ea::Diagram> WhiteboardWidget::ensureWhiteboardDiagram(int& outP
             return;
         }
         for (size_t i = 0; i < pkg.GetPackages().size(); ++i) {
-            if (auto sub = pkg.GetPackages().GetAt(static_cast<short>(i))) findPkg(*sub);
+            if (auto sub = pkg.GetPackages()[i]) findPkg(*sub);
         }
     };
     for (size_t i = 0; i < m_repo.GetModels().size(); ++i) {
-        if (auto m = m_repo.GetModels().GetAt(static_cast<short>(i))) findPkg(*m);
+        if (auto m = m_repo.GetModels()[i]) findPkg(*m);
     }
 
     if (!wbPkg) {
@@ -367,11 +367,11 @@ void WhiteboardWidget::refreshFromRepository() {
             return;
         }
         for (size_t i = 0; i < pkg.GetPackages().size(); ++i) {
-            if (auto sub = pkg.GetPackages().GetAt(static_cast<short>(i))) findDiag(*sub);
+            if (auto sub = pkg.GetPackages()[i]) findDiag(*sub);
         }
     };
     for (size_t i = 0; i < m_repo.GetModels().size(); ++i) {
-        if (auto m = m_repo.GetModels().GetAt(static_cast<short>(i))) findDiag(*m);
+        if (auto m = m_repo.GetModels()[i]) findDiag(*m);
     }
 
     if (!wbDiag || wbDiag->GetDiagramObjects().empty()) {

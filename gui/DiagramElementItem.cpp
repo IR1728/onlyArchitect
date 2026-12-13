@@ -382,7 +382,7 @@ std::vector<uml_symbols::FeatureLine> attributeLines(const ea::Element& elem) {
     const auto& attrs = elem.GetAttributes();
     lines.reserve(attrs.size());
     for (size_t i = 0; i < attrs.size(); ++i) {
-        if (auto a = attrs.GetAt(static_cast<short>(i))) {
+        if (const auto& a = attrs[i]) {
             lines.push_back({a->GetVisibility(), QString::fromStdString(a->GetName()), QString::fromStdString(a->GetType())});
         }
     }
@@ -394,7 +394,7 @@ std::vector<uml_symbols::FeatureLine> operationLines(const ea::Element& elem) {
     const auto& methods = elem.GetMethods();
     lines.reserve(methods.size());
     for (size_t i = 0; i < methods.size(); ++i) {
-        if (auto m = methods.GetAt(static_cast<short>(i))) {
+        if (const auto& m = methods[i]) {
             const QString signature = QString("%1(%2)").arg(
                 QString::fromStdString(m->GetName()),
                 QString::fromStdString(ea::editor::format_parameters(m->GetParameters())));

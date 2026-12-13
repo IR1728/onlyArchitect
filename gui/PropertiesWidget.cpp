@@ -465,7 +465,7 @@ void PropertiesWidget::onAttributeChanged(QTableWidgetItem* item) {
     if (!item || m_elementId == 0) return;
     const int row = item->row();
     const std::string text = item->text().trimmed().toStdString();
-    auto at = [row](ea::Element& e) { return e.GetAttributes().GetAt(static_cast<short>(row)); };
+    auto at = [row](ea::Element& e) { return e.GetAttributes()[row]; };
 
     switch (item->column()) {
         case AttrVisibility: {
@@ -501,7 +501,7 @@ void PropertiesWidget::onOperationChanged(QTableWidgetItem* item) {
     if (!item || m_elementId == 0) return;
     const int row = item->row();
     const std::string text = item->text().trimmed().toStdString();
-    auto at = [row](ea::Element& e) { return e.GetMethods().GetAt(static_cast<short>(row)); };
+    auto at = [row](ea::Element& e) { return e.GetMethods()[row]; };
 
     switch (item->column()) {
         case OpVisibility: {

@@ -113,6 +113,13 @@ target_link_libraries(onlyarchitect_core PUBLIC
 )
 
 # CLI Binary
+# Pipeline benchmark (import/layout/render/save/XMI timings); off by default
+option(ONLYARCHITECT_BENCH "Build the bench_pipeline performance benchmark" OFF)
+if (ONLYARCHITECT_BENCH)
+    add_executable(bench_pipeline bench/bench_pipeline.cpp)
+    target_link_libraries(bench_pipeline PRIVATE onlyarchitect_core)
+endif()
+
 add_executable(onlyarchitect cli/main.cpp)
 target_link_libraries(onlyarchitect PRIVATE onlyarchitect_core)
 if (WIN32)

@@ -439,8 +439,7 @@ std::vector<ScreenPoint> build_connector_screen_points(const Diagram& diagram, c
                                                        const Connector& conn, const CoordinateSystem& coords) {
     const DiagramObject* start_dobj = nullptr;
     const DiagramObject* end_dobj = nullptr;
-    for (size_t i = 0; i < diagram.GetDiagramObjects().size(); ++i) {
-        auto obj = diagram.GetDiagramObjects().GetAt(static_cast<short>(i));
+    for (const auto& obj : diagram.GetDiagramObjects()) { // by reference: no atomic ref-count traffic per object
         if (!obj) continue;
         if (obj->GetElementID() == conn.GetClientID()) start_dobj = obj.get();
         if (obj->GetElementID() == conn.GetSupplierID()) end_dobj = obj.get();
@@ -708,7 +707,7 @@ void tikz_object(tikz::Document& doc, const DiagramObject& dobj, Repository& rep
         const auto& attrs = elem->GetAttributes();
         if (attrs.size() > 0) y += m3::PadY;
         for (size_t i = 0; i < attrs.size() && y + m3::LineH <= bottom; ++i) {
-            auto attr = attrs.GetAt(static_cast<short>(i));
+            const auto& attr = attrs[i];
             if (!attr) continue;
             tikz_feature(doc, r, y, attr->GetVisibility(), attr->GetName(), attr->GetType(), tok().OnSurfaceVariant);
             y += m3::LineH;
@@ -720,7 +719,7 @@ void tikz_object(tikz::Document& doc, const DiagramObject& dobj, Repository& rep
             doc.Line({r.x, y}, {r.x + r.width, y}, tikz_line(tok().OutlineVariant));
             y += m3::PadY;
             for (size_t i = 0; i < methods.size() && y + m3::LineH <= bottom; ++i) {
-                auto meth = methods.GetAt(static_cast<short>(i));
+                const auto& meth = methods[i];
                 if (!meth) continue;
                 tikz_feature(doc, r, y, meth->GetVisibility(), meth->GetName() + "()", meth->GetReturnType(), tok().OnSurface);
                 y += m3::LineH;
@@ -768,12 +767,12 @@ std::string DiagramRenderer::RenderToSVG(const Diagram& diagram, Repository& rep
     const TokenScope theme(m_theme);
     std::vector<std::shared_ptr<DiagramObject>> objects;
     for (size_t i = 0; i < diagram.GetDiagramObjects().size(); ++i) {
-        objects.push_back(diagram.GetDiagramObjects().GetAt(static_cast<short>(i)));
+        objects.push_back(diagram.GetDiagramObjects()[i]);
     }
 
     std::vector<std::shared_ptr<DiagramLink>> links;
     for (size_t i = 0; i < diagram.GetDiagramLinks().size(); ++i) {
-        links.push_back(diagram.GetDiagramLinks().GetAt(static_cast<short>(i)));
+        links.push_back(diagram.GetDiagramLinks()[i]);
     }
 
     CoordinateSystem coords(50.0);
@@ -989,7 +988,7 @@ void DiagramRenderer::RenderSVGObject(std::ostringstream& svg, const DiagramObje
         const auto& attrs = elem->GetAttributes();
         if (attrs.size() > 0) y += m3::PadY;
         for (size_t i = 0; i < attrs.size() && y + m3::LineH <= bottom; ++i) {
-            auto attr = attrs.GetAt(static_cast<short>(i));
+            const auto& attr = attrs[i];
             if (!attr) continue;
             svg_feature(svg, r, y, attr->GetVisibility(), attr->GetName(), attr->GetType(), tok().OnSurfaceVariant);
             y += m3::LineH;
@@ -1001,7 +1000,7 @@ void DiagramRenderer::RenderSVGObject(std::ostringstream& svg, const DiagramObje
             svg_divider(svg, r, y);
             y += m3::PadY;
             for (size_t i = 0; i < methods.size() && y + m3::LineH <= bottom; ++i) {
-                auto meth = methods.GetAt(static_cast<short>(i));
+                const auto& meth = methods[i];
                 if (!meth) continue;
                 svg_feature(svg, r, y, meth->GetVisibility(), meth->GetName() + "()", meth->GetReturnType(), tok().OnSurface);
                 y += m3::LineH;
@@ -1083,12 +1082,12 @@ std::string DiagramRenderer::RenderToTikZ(const Diagram& diagram, Repository& re
     const TokenScope theme(m_theme);
     std::vector<std::shared_ptr<DiagramObject>> objects;
     for (size_t i = 0; i < diagram.GetDiagramObjects().size(); ++i) {
-        objects.push_back(diagram.GetDiagramObjects().GetAt(static_cast<short>(i)));
+        objects.push_back(diagram.GetDiagramObjects()[i]);
     }
 
     std::vector<std::shared_ptr<DiagramLink>> links;
     for (size_t i = 0; i < diagram.GetDiagramLinks().size(); ++i) {
-        links.push_back(diagram.GetDiagramLinks().GetAt(static_cast<short>(i)));
+        links.push_back(diagram.GetDiagramLinks()[i]);
     }
 
     CoordinateSystem coords(50.0);
@@ -1139,12 +1138,12 @@ bool DiagramRenderer::RenderToPNGFile(const Diagram& diagram, Repository& repo, 
     std::vector<std::shared_ptr<DiagramObject>> objects;
     objects.reserve(diagram.GetDiagramObjects().size());
     for (size_t i = 0; i < diagram.GetDiagramObjects().size(); ++i) {
-        objects.push_back(diagram.GetDiagramObjects().GetAt(static_cast<short>(i)));
+        objects.push_back(diagram.GetDiagramObjects()[i]);
     }
     std::vector<std::shared_ptr<DiagramLink>> links;
     links.reserve(diagram.GetDiagramLinks().size());
     for (size_t i = 0; i < diagram.GetDiagramLinks().size(); ++i) {
-        links.push_back(diagram.GetDiagramLinks().GetAt(static_cast<short>(i)));
+        links.push_back(diagram.GetDiagramLinks()[i]);
     }
 
     CoordinateSystem coords(50.0);
@@ -1325,7 +1324,7 @@ bool DiagramRenderer::RenderToPNGFile(const Diagram& diagram, Repository& repo, 
             cairo_set_font_size(cr, 12.0);
             for (size_t i = 0; i < elem->GetAttributes().size(); ++i) {
                 if (top + m3::LineH > r.y + r.height) break;
-                auto attr = elem->GetAttributes().GetAt(static_cast<short>(i));
+                const auto& attr = elem->GetAttributes()[i];
                 if (!attr) continue;
                 const char vis[2] = {visibility_char(attr->GetVisibility()), '\0'};
                 cairo_hex(cr, visibility_color(attr->GetVisibility()));
@@ -1345,7 +1344,7 @@ bool DiagramRenderer::RenderToPNGFile(const Diagram& diagram, Repository& repo, 
                 top += m3::PadY;
                 for (size_t i = 0; i < elem->GetMethods().size(); ++i) {
                     if (top + m3::LineH > r.y + r.height) break;
-                    auto meth = elem->GetMethods().GetAt(static_cast<short>(i));
+                    const auto& meth = elem->GetMethods()[i];
                     if (!meth) continue;
                     const char vis[2] = {visibility_char(meth->GetVisibility()), '\0'};
                     cairo_hex(cr, visibility_color(meth->GetVisibility()));

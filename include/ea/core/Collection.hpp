@@ -98,8 +98,11 @@ public:
     size_t size() const noexcept { return m_items.size(); }
     bool empty() const noexcept { return m_items.empty(); }
 
-    ItemPtr operator[](size_t index) const {
-        return (index < m_items.size()) ? m_items[index] : nullptr;
+    // By reference: reading an item must not cost an atomic ref-count increment/decrement pair
+    // (Pikus, "The Art of Writing Efficient Programs", ch. 9). Out of range gives an empty pointer.
+    const ItemPtr& operator[](size_t index) const noexcept {
+        static const ItemPtr kNone;
+        return index < m_items.size() ? m_items[index] : kNone;
     }
 
 private:

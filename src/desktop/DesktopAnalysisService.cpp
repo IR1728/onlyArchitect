@@ -43,7 +43,7 @@ void collectPackagesRecursive(const std::shared_ptr<Package>& pkg,
     if (!pkg) return;
     out.push_back(pkg);
     for (size_t i = 0; i < pkg->GetPackages().size(); ++i) {
-        collectPackagesRecursive(pkg->GetPackages().GetAt(static_cast<short>(i)), out);
+        collectPackagesRecursive(pkg->GetPackages()[i], out);
     }
 }
 } // namespace
@@ -211,7 +211,7 @@ bool DesktopAnalysisService::MatchesDiagramFilter(const Element& elem,
             if (criteria.referenceElementId <= 0) return true;
             if (elem.GetElementID() == criteria.referenceElementId) return true;
             for (size_t i = 0; i < elem.GetConnectors().size(); ++i) {
-                auto c = elem.GetConnectors().GetAt(static_cast<short>(i));
+                const auto& c = elem.GetConnectors()[i];
                 if (c && (c->GetClientID() == criteria.referenceElementId ||
                           c->GetSupplierID() == criteria.referenceElementId)) {
                     return true;
@@ -239,7 +239,7 @@ TraceNode DesktopAnalysisService::BuildTraceabilityTree(int rootElementId,
     if (maxDepth <= 0) return root;
 
     for (size_t i = 0; i < elem->GetElements().size(); ++i) {
-        auto child = elem->GetElements().GetAt(static_cast<short>(i));
+        const auto& child = elem->GetElements()[i];
         if (!child) continue;
         TraceNode childNode;
         childNode.elementId = child->GetElementID();
@@ -250,7 +250,7 @@ TraceNode DesktopAnalysisService::BuildTraceabilityTree(int rootElementId,
     }
 
     for (size_t i = 0; i < elem->GetConnectors().size(); ++i) {
-        auto conn = elem->GetConnectors().GetAt(static_cast<short>(i));
+        const auto& conn = elem->GetConnectors()[i];
         if (!conn) continue;
 
         bool isOutgoing = (conn->GetClientID() == elem->GetElementID());
@@ -306,22 +306,22 @@ std::vector<InspectorCategoryGroup> DesktopAnalysisService::BuildInspectorDetail
     };
 
     for (size_t i = 0; i < elem.GetAttributes().size(); ++i) {
-        if (auto a = elem.GetAttributes().GetAt(static_cast<short>(i))) {
+        if (auto a = elem.GetAttributes()[i]) {
             groups[0].items.push_back(a->GetName() + " : " + a->GetType());
         }
     }
     for (size_t i = 0; i < elem.GetMethods().size(); ++i) {
-        if (auto m = elem.GetMethods().GetAt(static_cast<short>(i))) {
+        if (auto m = elem.GetMethods()[i]) {
             groups[1].items.push_back(m->GetName() + "() : " + m->GetReturnType());
         }
     }
     for (size_t i = 0; i < elem.GetTaggedValues().size(); ++i) {
-        if (auto tv = elem.GetTaggedValues().GetAt(static_cast<short>(i))) {
+        if (auto tv = elem.GetTaggedValues()[i]) {
             groups[2].items.push_back(tv->GetName() + " = " + tv->GetValue());
         }
     }
     for (size_t i = 0; i < elem.GetConnectors().size(); ++i) {
-        if (auto c = elem.GetConnectors().GetAt(static_cast<short>(i))) {
+        if (auto c = elem.GetConnectors()[i]) {
             int targetId = (c->GetClientID() == elem.GetElementID()) ? c->GetSupplierID() : c->GetClientID();
             auto target = repo.GetElementByID(targetId);
             std::string targetName = target ? target->GetName() : ("ID " + std::to_string(targetId));
@@ -342,19 +342,19 @@ std::vector<RelationshipRow> DesktopAnalysisService::BuildElementRelationships(
     std::map<int, bool> diagramLinkVisibility;
     if (activeDiagram) {
         for (size_t i = 0; i < activeDiagram->GetDiagramObjects().size(); ++i) {
-            if (auto dobj = activeDiagram->GetDiagramObjects().GetAt(static_cast<short>(i))) {
+            if (auto dobj = activeDiagram->GetDiagramObjects()[i]) {
                 diagramElementIds.insert(dobj->GetElementID());
             }
         }
         for (size_t i = 0; i < activeDiagram->GetDiagramLinks().size(); ++i) {
-            if (auto dlink = activeDiagram->GetDiagramLinks().GetAt(static_cast<short>(i))) {
+            if (auto dlink = activeDiagram->GetDiagramLinks()[i]) {
                 diagramLinkVisibility[dlink->GetConnectorID()] = !dlink->IsHidden();
             }
         }
     }
 
     for (size_t i = 0; i < elem.GetConnectors().size(); ++i) {
-        auto c = elem.GetConnectors().GetAt(static_cast<short>(i));
+        const auto& c = elem.GetConnectors()[i];
         if (!c) continue;
 
         auto src = repo.GetElementByID(c->GetClientID());
@@ -474,7 +474,7 @@ RelationshipMatrixResult DesktopAnalysisService::BuildRelationshipMatrix(
             bool hasBackward = false;
 
             for (size_t k = 0; k < src->GetConnectors().size(); ++k) {
-                auto conn = src->GetConnectors().GetAt(static_cast<short>(k));
+                const auto& conn = src->GetConnectors()[k];
                 if (!conn) continue;
                 if (!connectorTypeFilter.empty() && connectorTypeFilter != "<All>" &&
                     to_string(conn->GetType()) != connectorTypeFilter) {
@@ -524,7 +524,7 @@ void buildSpecRowsRecursive(const Element& elem,
     out.push_back(row);
 
     for (size_t i = 0; i < elem.GetElements().size(); ++i) {
-        if (auto child = elem.GetElements().GetAt(static_cast<short>(i))) {
+        if (auto child = elem.GetElements()[i]) {
             std::string childPrefix = prefix + "." + std::to_string(i + 1);
             buildSpecRowsRecursive(*child, childPrefix, enableLevelNumbering, out);
         }
@@ -537,7 +537,7 @@ std::vector<SpecificationRow> DesktopAnalysisService::BuildPackageSpecification(
     bool enableLevelNumbering) {
     std::vector<SpecificationRow> rows;
     for (size_t i = 0; i < pkg.GetElements().size(); ++i) {
-        if (auto elem = pkg.GetElements().GetAt(static_cast<short>(i))) {
+        if (auto elem = pkg.GetElements()[i]) {
             std::string prefix = std::to_string(i + 1) + ".0";
             buildSpecRowsRecursive(*elem, prefix, enableLevelNumbering, rows);
         }
@@ -633,7 +633,7 @@ std::vector<SearchResultRow> DesktopAnalysisService::RunModelSearch(
 std::vector<std::shared_ptr<Package>> DesktopAnalysisService::CollectAllPackages(Repository& repo) {
     std::vector<std::shared_ptr<Package>> out;
     for (size_t i = 0; i < repo.GetModels().size(); ++i) {
-        collectPackagesRecursive(repo.GetModels().GetAt(static_cast<short>(i)), out);
+        collectPackagesRecursive(repo.GetModels()[i], out);
     }
     if (out.empty() && repo.IsOpen()) {
         std::string xml = repo.SQLQuery("SELECT Package_ID FROM t_package ORDER BY Package_ID ASC;");
@@ -658,7 +658,7 @@ std::vector<std::shared_ptr<Element>> DesktopAnalysisService::CollectAllElements
     for (const auto& p : CollectAllPackages(repo)) {
         if (!p) continue;
         for (size_t i = 0; i < p->GetElements().size(); ++i) {
-            if (auto e = p->GetElements().GetAt(static_cast<short>(i))) {
+            if (auto e = p->GetElements()[i]) {
                 out.push_back(e);
             }
         }
@@ -686,7 +686,7 @@ std::vector<std::shared_ptr<Diagram>> DesktopAnalysisService::CollectAllDiagrams
     for (const auto& p : CollectAllPackages(repo)) {
         if (!p) continue;
         for (size_t i = 0; i < p->GetDiagrams().size(); ++i) {
-            if (auto d = p->GetDiagrams().GetAt(static_cast<short>(i))) {
+            if (auto d = p->GetDiagrams()[i]) {
                 out.push_back(d);
             }
         }

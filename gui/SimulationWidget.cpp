@@ -290,18 +290,18 @@ void SimulationWidget::refreshDiagramList(int selectDiagramId) {
     if (m_repo.IsOpen()) {
         std::function<void(const ea::Package&)> collect = [&](const ea::Package& pkg) {
             for (size_t i = 0; i < pkg.GetDiagrams().size(); ++i) {
-                if (auto d = pkg.GetDiagrams().GetAt(static_cast<short>(i))) {
+                if (auto d = pkg.GetDiagrams()[i]) {
                     const QString label = QString("%1 (%2)")
                         .arg(QString::fromStdString(d->GetName()), QString::fromStdString(to_string(d->GetType())));
                     m_flowSelector->addItem(label, d->GetDiagramID());
                 }
             }
             for (size_t i = 0; i < pkg.GetPackages().size(); ++i) {
-                if (auto sub = pkg.GetPackages().GetAt(static_cast<short>(i))) collect(*sub);
+                if (auto sub = pkg.GetPackages()[i]) collect(*sub);
             }
         };
         for (size_t i = 0; i < m_repo.GetModels().size(); ++i) {
-            if (auto m = m_repo.GetModels().GetAt(static_cast<short>(i))) collect(*m);
+            if (auto m = m_repo.GetModels()[i]) collect(*m);
         }
     }
 

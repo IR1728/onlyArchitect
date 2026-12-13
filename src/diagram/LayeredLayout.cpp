@@ -1,6 +1,8 @@
 #include "ea/diagram/LayeredLayout.hpp"
 #include <algorithm>
+#include <bit>
 #include <cmath>
+#include <cstdint>
 #include <functional>
 #include <numeric>
 #include <queue>
@@ -12,6 +14,60 @@ namespace ea::layout {
 namespace {
 
 using Pt = std::pair<double, double>;
+
+// Reflexive-transitive closure of a growing directed graph, kept both ways as bit rows in
+// contiguous buffers: forward (what a node reaches) and reverse (what reaches it). reaches() is
+// O(1); add_edge() touches only the rows of the nodes it connects, read sequentially. It replaces
+// a depth-first search per query (which allocated its visited set and stack on every call) in a
+// loop that asks O(n^2) questions: the cubic hot spot of the layered layout (Pikus, "The Art of
+// Writing Efficient Programs", ch. 9 unnecessary computations/allocations, ch. 4 data locality:
+// the reverse rows avoid scanning a bit column, one cache line per node).
+class Reachability {
+public:
+    explicit Reachability(size_t n)
+        : m_words((n + 63) / 64), m_fwd(n * m_words, 0), m_rev(n * m_words, 0), m_ancestors(m_words),
+          m_descendants(m_words) {
+        for (size_t i = 0; i < n; ++i) {
+            set(m_fwd, i, i);
+            set(m_rev, i, i);
+        }
+    }
+
+    bool reaches(size_t from, size_t to) const noexcept { return test(m_fwd, from, to); }
+
+    // The new pairs are exactly (everything reaching `from`) x (everything `to` reaches)
+    void add_edge(size_t from, size_t to) {
+        if (reaches(from, to)) return;
+        std::copy_n(row(m_rev, from), m_words, m_ancestors.begin()); // snapshots: the loops below
+        std::copy_n(row(m_fwd, to), m_words, m_descendants.begin()); // may write these very rows
+        merge_into_rows(m_fwd, m_ancestors, m_descendants, to);
+        merge_into_rows(m_rev, m_descendants, m_ancestors, from);
+    }
+
+private:
+    // rows[x] |= bits for every x set in `which`. A row that already has bit `pivot` (the node
+    // whose row `bits` is) already holds all of `bits` by transitivity, so it is skipped.
+    void merge_into_rows(std::vector<uint64_t>& rows, const std::vector<uint64_t>& which,
+                         const std::vector<uint64_t>& bits, size_t pivot) noexcept {
+        for (size_t w = 0; w < m_words; ++w) {
+            for (uint64_t pending = which[w]; pending != 0; pending &= pending - 1) {
+                const size_t x = w * 64 + static_cast<size_t>(std::countr_zero(pending));
+                if (test(rows, x, pivot)) continue;
+                uint64_t* dst = row(rows, x);
+                for (size_t k = 0; k < m_words; ++k) dst[k] |= bits[k];
+            }
+        }
+    }
+    bool test(const std::vector<uint64_t>& rows, size_t r, size_t c) const noexcept {
+        return (rows[r * m_words + c / 64] >> (c % 64)) & 1U;
+    }
+    void set(std::vector<uint64_t>& rows, size_t r, size_t c) noexcept { rows[r * m_words + c / 64] |= uint64_t{1} << (c % 64); }
+    uint64_t* row(std::vector<uint64_t>& rows, size_t i) noexcept { return rows.data() + i * m_words; }
+
+    size_t m_words;
+    std::vector<uint64_t> m_fwd, m_rev;
+    std::vector<uint64_t> m_ancestors, m_descendants; // scratch, reused by every add_edge
+};
 
 // Weighted isotonic regression with minimum separations (pool adjacent violators): the positions
 // closest to `target` (least squares, weighted) that keep x[i+1] >= x[i] + sep[i].
@@ -123,10 +179,34 @@ std::vector<Segment> drawn_segments(const Rect& from, const Rect& to, const std:
 
 // Crossings (and, much worse, overlapping runs) among drawn segments
 double drawing_cost(const std::vector<std::vector<Segment>>& routes) {
+    // A crossing or an overlap needs the two routes' bounding boxes to touch (within the 1px
+    // tolerance used below): rejecting far-apart pairs first keeps the exact cost without the
+    // all-segments-against-all-segments work for them.
+    struct Box {
+        double x0{1e300}, y0{1e300}, x1{-1e300}, y1{-1e300};
+    };
+    auto box_of = [](const Segment& g) {
+        return Box{std::min(g.a.first, g.b.first), std::min(g.a.second, g.b.second), std::max(g.a.first, g.b.first),
+                   std::max(g.a.second, g.b.second)};
+    };
+    std::vector<Box> boxes(routes.size());
+    for (size_t i = 0; i < routes.size(); ++i) {
+        for (const auto& g : routes[i]) {
+            const Box b = box_of(g);
+            boxes[i] = {std::min(boxes[i].x0, b.x0), std::min(boxes[i].y0, b.y0), std::max(boxes[i].x1, b.x1),
+                        std::max(boxes[i].y1, b.y1)};
+        }
+    }
+    constexpr double Tolerance = 1.0;
+    auto apart = [&](const Box& a, const Box& b) {
+        return a.x0 > b.x1 + Tolerance || b.x0 > a.x1 + Tolerance || a.y0 > b.y1 + Tolerance || b.y0 > a.y1 + Tolerance;
+    };
     double cost = 0;
     for (size_t i = 0; i < routes.size(); ++i) {
         for (size_t j = i + 1; j < routes.size(); ++j) {
+            if (apart(boxes[i], boxes[j])) continue;
             for (const auto& p : routes[i]) {
+                if (apart(box_of(p), boxes[j])) continue; // same test, one segment against the other route
                 for (const auto& q : routes[j]) {
                     const bool pv = std::abs(p.a.first - p.b.first) < 0.5, qv = std::abs(q.a.first - q.b.first) < 0.5;
                     if (pv != qv) {
@@ -565,6 +645,7 @@ private:
             double lo, hi, start, end;
         };
         std::vector<Run> runs;
+        runs.reserve(segs.size());
         for (int s : segs) {
             const auto& g = m_segs[static_cast<size_t>(s)];
             runs.push_back({std::min(g.xTop, g.xBottom), std::max(g.xTop, g.xBottom), g.xTop, g.xBottom});
@@ -572,41 +653,32 @@ private:
         const size_t n = runs.size();
         auto within = [](double x, const Run& r) { return x >= r.lo - 2.0 && x <= r.hi + 2.0; };
         std::vector<std::vector<int>> above(n); // runs that must be shallower
-        auto reaches = [&](int from, int to) { // `to` is shallower than `from` already
-            std::vector<bool> seen(n, false);
-            std::vector<int> stack{from};
-            while (!stack.empty()) {
-                const int x = stack.back();
-                stack.pop_back();
-                if (x == to) return true;
-                if (seen[static_cast<size_t>(x)]) continue;
-                seen[static_cast<size_t>(x)] = true;
-                for (int y : above[static_cast<size_t>(x)]) stack.push_back(y);
-            }
-            return false;
+        Reachability reach(n);                  // reach.reaches(a, b): b is shallower than a already
+        auto shallower = [&](size_t deep, size_t shallow) {
+            above[deep].push_back(static_cast<int>(shallow));
+            reach.add_edge(deep, shallow);
         };
-        auto shallower = [&](size_t deep, size_t shallow) { above[deep].push_back(static_cast<int>(shallow)); };
         // Hard: one goes down where the other comes in, so the first one's run must be shallower,
         // or the two vertical pieces would lie on top of each other
-        std::vector<std::vector<bool>> fixed(n, std::vector<bool>(n, false));
+        std::vector<char> fixed(n * n, 0); // flat n x n matrix: one allocation, row-major access
         for (size_t i = 0; i < n; ++i) {
             for (size_t j = 0; j < n; ++j) {
-                if (i == j || std::abs(runs[i].start - runs[j].end) >= 3.0 || reaches(static_cast<int>(i), static_cast<int>(j))) continue;
+                if (i == j || std::abs(runs[i].start - runs[j].end) >= 3.0 || reach.reaches(i, j)) continue;
                 shallower(j, i);
-                fixed[i][j] = fixed[j][i] = true;
+                fixed[i * n + j] = fixed[j * n + i] = 1;
             }
         }
         // Soft: of two overlapping runs, the deeper one is the one that crosses fewer verticals
         for (size_t i = 0; i < n; ++i) {
             for (size_t j = i + 1; j < n; ++j) {
-                if (fixed[i][j] || runs[i].lo > runs[j].hi + 6.0 || runs[j].lo > runs[i].hi + 6.0) continue;
+                if (fixed[i * n + j] || runs[i].lo > runs[j].hi + 6.0 || runs[j].lo > runs[i].hi + 6.0) continue;
                 // i deeper: j's run crosses i's upper vertical, i's run crosses j's lower vertical
                 const int iDeeper = (within(runs[i].start, runs[j]) ? 1 : 0) + (within(runs[j].end, runs[i]) ? 1 : 0);
                 const int jDeeper = (within(runs[j].start, runs[i]) ? 1 : 0) + (within(runs[i].end, runs[j]) ? 1 : 0);
                 const bool preferI = iDeeper <= jDeeper;
                 const size_t deep = preferI ? i : j, shallow = preferI ? j : i;
-                if (!reaches(static_cast<int>(shallow), static_cast<int>(deep))) shallower(deep, shallow);
-                else if (!reaches(static_cast<int>(deep), static_cast<int>(shallow))) shallower(shallow, deep);
+                if (!reach.reaches(shallow, deep)) shallower(deep, shallow);
+                else if (!reach.reaches(deep, shallow)) shallower(shallow, deep);
             }
         }
         track.assign(n, -1);
