@@ -147,11 +147,12 @@ MainWindow::MainWindow(QWidget* parent)
     setupUndoRedo();
     m_baseDockState = saveState();
 
-    switchWorkspace(WorkspaceStartPage);
-
     if (m_layoutStore.loadOnStartup()) {
         applyWorkspaceLayout(m_layoutStore.lastApplied());
     }
+    // The program always opens on the start page: a restored layout only arranges the windows
+    // (it would otherwise show an empty diagram area before any project is open)
+    switchWorkspace(WorkspaceStartPage);
 
     m_autoUpdater = new ea::gui::AutoUpdater(this, this);
     m_autoUpdater->scheduleStartupCheck();
