@@ -300,8 +300,9 @@ int main(int argc, char* argv[]) {
         QFile tex(texPath);
         assert(tex.open(QIODevice::ReadOnly));
         const QByteArray content = tex.readAll();
-        assert(content.contains("\\begin{tikzpicture}[yscale=-1]"));
-        assert(content.contains("\\textbf{Pedido}"));
+        // painted by the canvas itself: one picture, text as the canvas's own glyphs
+        assert(content.contains("\\documentclass{standalone}") && content.contains("\\begin{tikzpicture}[x=1pt,y=1pt]"));
+        assert(content.contains("\\copy\\csname oagb") && content.contains("\\pgftext[left,base"));
         assert(!tikzView.exportToTikz(configDir.filePath("no/existe/pedido.tex")) && "unwritable path must fail");
     }
     std::cout << "  - Botón TikZ en Publish emite la señal; DiagramView::exportToTikz escribe el .tex: OK\n";

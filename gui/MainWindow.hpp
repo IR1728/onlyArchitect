@@ -90,6 +90,7 @@ private slots:
     void onExportMermaidTriggered();
     void onExportPngTriggered();
     void onExportPlantUmlTriggered();
+    void onExportProjectTriggered();
     void onExportJsonTriggered();
     void onExportXmiTriggered();
     void onImportXmiTriggered();

@@ -139,11 +139,15 @@ NodeStyle node_style(ObjectType type, const DiagramObject& obj) {
 // Fill / outline / text of a symbol drawn with fixed theme colors (action, decision, nodes, bars)
 struct ShapeColors {
     std::string fill, line, ink;
+    bool customFill{false};
+    // A one-color shape (fork / join bar): the chosen fill, else the chosen or theme outline
+    const std::string& single() const { return customFill ? fill : line; }
 };
 ShapeColors shape_colors(const DiagramObject& obj, const char* fill, const char* line, const char* ink) {
     const auto colors = ea::style::symbol_colors(obj.GetStyle());
     ShapeColors out{fill, line, ink};
     if (colors.fill) {
+        out.customFill = true;
         out.fill = ea::style::to_hex(*colors.fill);
         out.ink = ea::style::to_hex(ea::style::is_dark(*colors.fill) ? ea::style::kLightText : ea::style::kDarkText);
     }
@@ -819,7 +823,7 @@ void tikz_object(tikz::Document& doc, const DiagramObject& dobj, Repository& rep
     if (type == ObjectType::ForkNode || type == ObjectType::JoinNode) {
         const auto bar = symbols::sync_bar({r.x, r.y, r.width, r.height});
         const auto c = shape_colors(dobj, tok().OnSurface, tok().OnSurface, tok().OnSurface);
-        const std::string& one = ea::style::symbol_colors(dobj.GetStyle()).fill ? c.fill : c.line; // a bar has one color
+        const std::string& one = c.single();
         doc.RoundedRectangle({bar.x, bar.y}, bar.width, bar.height, symbols::SyncBarCornerRadius,
                              tikz_shape(one.c_str(), one.c_str(), 0.1));
         return;
@@ -1166,7 +1170,7 @@ void DiagramRenderer::RenderSVGObject(std::ostringstream& svg, const DiagramObje
     if (type == ObjectType::ForkNode || type == ObjectType::JoinNode) {
         const auto bar = symbols::sync_bar({r.x, r.y, r.width, r.height});
         const auto c = shape_colors(dobj, tok().OnSurface, tok().OnSurface, tok().OnSurface);
-        const std::string& one = ea::style::symbol_colors(dobj.GetStyle()).fill ? c.fill : c.line; // a bar has one color
+        const std::string& one = c.single();
         svg << "<rect x=\"" << bar.x << "\" y=\"" << bar.y << "\" width=\"" << bar.width << "\" height=\"" << bar.height
             << "\" rx=\"" << symbols::SyncBarCornerRadius << "\" ry=\"" << symbols::SyncBarCornerRadius
             << "\" fill=\"" << one << "\" />\n";
@@ -1677,7 +1681,7 @@ bool DiagramRenderer::RenderToPNGFile(const Diagram& diagram, Repository& repo, 
             cairo_arc(cr, bar.x + rad, bar.y + rad, rad, std::numbers::pi, 3 * std::numbers::pi / 2);
             cairo_close_path(cr);
             const auto c = shape_colors(*obj, tok().OnSurface, tok().OnSurface, "");
-            cairo_hex(cr, (ea::style::symbol_colors(obj->GetStyle()).fill ? c.fill : c.line).c_str()); // one color
+            cairo_hex(cr, c.single().c_str());
             cairo_fill(cr);
             continue;
         }

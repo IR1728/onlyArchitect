@@ -432,20 +432,26 @@ QWidget* RibbonBarWidget::createPublishTab() {
     tabLayout->setContentsMargins(M3Spacing::Medium, M3Spacing::ExtraSmall, M3Spacing::Medium, M3Spacing::ExtraSmall);
     tabLayout->setSpacing(M3Spacing::Small);
 
-    auto grpImage = new RibbonGroupWidget("Imagen del Diagrama", tabWidget);
-    grpImage->addLargeButton("SVG", "image", [this]() { emit exportSvgClicked(); });
-    grpImage->addLargeButton("PNG", "photo", [this]() { emit exportPngClicked(); });
-    grpImage->addLargeButton("TikZ", "functions", [this]() { emit exportTikzClicked(); });
-    tabLayout->addWidget(grpImage);
+    // The diagram on screen
+    auto grpDiagram = new RibbonGroupWidget("Diagrama actual", tabWidget);
+    grpDiagram->addLargeButton("SVG", "image", [this]() { emit exportSvgClicked(); });
+    grpDiagram->addLargeButton("PNG", "photo", [this]() { emit exportPngClicked(); });
+    grpDiagram->addLargeButton("TikZ", "functions", [this]() { emit exportTikzClicked(); });
+    grpDiagram->addLargeButton("Mermaid", "account_tree", [this]() { emit exportMermaidClicked(); });
+    grpDiagram->addLargeButton("PlantUML", "eco", [this]() { emit exportPlantUmlClicked(); });
+    tabLayout->addWidget(grpDiagram);
 
-    auto grpExchange = new RibbonGroupWidget("Intercambio", tabWidget);
-    grpExchange->addLargeButton("Mermaid", "account_tree", [this]() { emit exportMermaidClicked(); });
-    grpExchange->addLargeButton("PlantUML", "eco", [this]() { emit exportPlantUmlClicked(); });
-    grpExchange->addLargeButton("Importar PlantUML", "file_open", [this]() { emit importPlantUmlClicked(); });
-    grpExchange->addLargeButton("JSON", "data_object", [this]() { emit exportJsonClicked(); });
-    grpExchange->addLargeButton("Exportar XMI", "upload_file", [this]() { emit exportXmiClicked(); });
-    grpExchange->addLargeButton("Importar XMI", "download", [this]() { emit importXmiClicked(); });
-    tabLayout->addWidget(grpExchange);
+    // Every diagram / the whole model
+    auto grpProject = new RibbonGroupWidget("Proyecto completo", tabWidget);
+    grpProject->addLargeButton("Exportar proyecto", "file_export", [this]() { emit exportProjectClicked(); });
+    grpProject->addLargeButton("JSON", "data_object", [this]() { emit exportJsonClicked(); });
+    grpProject->addLargeButton("Exportar XMI", "upload_file", [this]() { emit exportXmiClicked(); });
+    tabLayout->addWidget(grpProject);
+
+    auto grpImport = new RibbonGroupWidget("Importar", tabWidget);
+    grpImport->addLargeButton("Importar PlantUML", "file_open", [this]() { emit importPlantUmlClicked(); });
+    grpImport->addLargeButton("Importar XMI", "download", [this]() { emit importXmiClicked(); });
+    tabLayout->addWidget(grpImport);
 
     tabLayout->addStretch();
     return tabWidget;

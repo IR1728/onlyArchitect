@@ -7,6 +7,9 @@ class QLabel;
 #include <QElapsedTimer>
 #include <QGraphicsScene>
 #include <QGraphicsView>
+class QPainter;
+class QIODevice;
+namespace ea::gui { struct TikzGlyphTable; }
 #include <QHash>
 #include <QTimer>
 #include <QUndoStack>
@@ -107,6 +110,12 @@ public:
     DiagramConnectorItem* connectorItem(int connectorId) const;
 
     void exportToSvg(const QString& filePath);
+    QByteArray svgMarkup();             // the SVG export, in memory (project export to HTML)
+    QSizeF exportSize() const;          // size of what paintExport draws, in scene units
+    void paintExport(QPainter& painter); // the diagram as exported, at (0,0); used for PDF pages
+    // the diagram as exported, as one tikzpicture (exactly what paintExport draws); glyph macros are
+    // shared through `glyphs` by the pictures of one document
+    std::string tikzPicture(ea::gui::TikzGlyphTable& glyphs);
     // Writes the diagram as a LaTeX/TikZ document; false if the file cannot be written
     bool exportToTikz(const QString& filePath);
     bool exportToMermaid(const QString& filePath);
@@ -157,6 +166,8 @@ private slots:
     void onAddOperationRequested(int elementId);
 
 private:
+    QRectF exportSourceRect() const;
+    void writeSvg(QIODevice* device, const QString& fileName);
     // ea::editor::DiagramObserver: the engine reports what changed
     void elementShown(const std::shared_ptr<ea::DiagramObject>& obj, const std::shared_ptr<ea::Element>& elem) override;
     void elementHidden(int elementId) override;
