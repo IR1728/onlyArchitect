@@ -14,6 +14,8 @@
 #include <iostream>
 #include <string>
 
+#include "ea/diagram/SequenceModel.hpp"
+#include "ea/diagram/SymbolGeometry.hpp"
 #include "ea/diagram/DiagramRenderer.hpp"
 #include "ea/repository/Repository.hpp"
 #include "gui/DarkTheme.hpp"
@@ -143,6 +145,38 @@ void testSvgSymbols() {
     repo.CloseFile();
     std::filesystem::remove(db);
     std::cout << "  [ok] SVG note wrapping, actor and component symbols\n";
+}
+
+// Fork / Join: a thin bar (as PlantUML draws it), never a filled block, even in an old 170x100 box
+void testSyncBars() {
+    using ea::symbols::sync_bar;
+    const auto wide = sync_bar({10, 20, 170, 100});
+    assert(wide.width == 170 && wide.height == ea::symbols::SyncBarThickness && wide.y == 20 + (100 - wide.height) / 2);
+    const auto tall = sync_bar({0, 0, 20, 140});
+    assert(tall.height == 140 && tall.width == ea::symbols::SyncBarThickness && tall.x == 7);
+    const auto size = ea::sequence::default_symbol_size(ea::ObjectType::ForkNode, ea::DiagramType::Activity);
+    assert(size.width == ea::symbols::SyncBarDefaultLength && size.height == ea::symbols::SyncBarDefaultBox);
+    assert(M3Icons::has(QStringLiteral("uml_fork")) && M3Icons::has(QStringLiteral("uml_join")));
+
+    const auto db = std::filesystem::temp_directory_path() / "onlyarchitect_test_syncbar.qea";
+    std::filesystem::remove(db);
+    ea::Repository repo;
+    assert(repo.CreateRepository(db.string()));
+    const int pkg = repo.GetModels()[0]->GetPackageID();
+    const int fork = addElement(repo, pkg, ea::ObjectType::ForkNode, "Repartir");
+    ea::Diagram d;
+    d.SetName("Actividad");
+    d.SetType(ea::DiagramType::Activity);
+    d.SetPackageID(pkg);
+    repo.SaveDiagram(d);
+    auto diagram = repo.GetDiagramByID(d.GetDiagramID());
+    place(repo, *diagram, fork, 40, 80, 170, 100); // the block the old default size produced
+    const std::string svg = ea::DiagramRenderer().RenderToSVG(*diagram, repo);
+    assert(svg.find("width=\"170\" height=\"6\"") != std::string::npos && "a 6 px bar across the box");
+    assert(svg.find("clipPath id=\"card-") == std::string::npos && "not drawn as a classifier card");
+    repo.CloseFile();
+    std::filesystem::remove(db);
+    std::cout << "  [ok] Fork / Join synchronization bar (canvas geometry, default size, SVG, toolbox icon)\n";
 }
 
 void requireContrast(const char* what, const QColor& fg, const QColor& bg, double minimum) {
@@ -317,6 +351,7 @@ int main(int argc, char* argv[]) {
     testSymbolFont();
     testUmlGlyphs();
     testSvgSymbols();
+    testSyncBars();
     testContrast();
     testThemeSwitching();
     testLightExport();

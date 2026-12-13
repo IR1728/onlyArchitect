@@ -110,6 +110,8 @@
     <file alias="zoom_out.svg">icons/material-symbols-rounded/zoom_out.svg</file>
     <file alias="contrast.svg">icons/material-symbols-rounded/contrast.svg</file>
     <file alias="dark_mode.svg">icons/material-symbols-rounded/dark_mode.svg</file>
+    <file alias="uml_fork.svg">icons/uml/uml_fork.svg</file>
+    <file alias="uml_join.svg">icons/uml/uml_join.svg</file>
     <file alias="light_mode.svg">icons/material-symbols-rounded/light_mode.svg</file>
 </qresource>
 </RCC>

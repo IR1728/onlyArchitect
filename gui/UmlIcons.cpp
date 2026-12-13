@@ -41,8 +41,9 @@ UmlGlyph umlElementGlyph(ObjectType type) {
         case ObjectType::FinalState: return {"stop_circle", c.onSurface};
         case ObjectType::Decision:
         case ObjectType::MergeNode: return {"diamond", c.warning};
-        case ObjectType::ForkNode: return {"call_split", c.onSurface};
-        case ObjectType::JoinNode: return {"call_merge", c.onSurface};
+        // UML synchronization bars (gui/resources/icons/uml), drawn like PlantUML's fork / join
+        case ObjectType::ForkNode: return {"uml_fork", c.onSurface};
+        case ObjectType::JoinNode: return {"uml_join", c.onSurface};
         case ObjectType::ObjectNode: return {"view_in_ar", c.secondary};
         case ObjectType::ActivityPartition: return {"view_stream", c.secondary};
         case ObjectType::ExceptionHandler: return {"bolt", c.warning};

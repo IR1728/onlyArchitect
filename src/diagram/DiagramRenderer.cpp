@@ -1,4 +1,5 @@
 #include "ea/diagram/DiagramRenderer.hpp"
+#include "ea/diagram/SymbolGeometry.hpp"
 #include "ea/diagram/CoordinateSystem.hpp"
 #include "ea/diagram/SequenceModel.hpp"
 #include "ea/core/Utils.hpp"
@@ -788,6 +789,13 @@ void tikz_object(tikz::Document& doc, const DiagramObject& dobj, Repository& rep
         return;
     }
 
+    if (type == ObjectType::ForkNode || type == ObjectType::JoinNode) {
+        const auto bar = symbols::sync_bar({r.x, r.y, r.width, r.height});
+        doc.RoundedRectangle({bar.x, bar.y}, bar.width, bar.height, symbols::SyncBarCornerRadius,
+                             tikz_shape(tok().OnSurface, tok().OnSurface, 0.1));
+        return;
+    }
+
     if (type == ObjectType::Decision || type == ObjectType::MergeNode) {
         doc.Polyline({{center.x, r.y}, {r.x + r.width, center.y}, {center.x, r.y + r.height}, {r.x, center.y}},
                      tikz_shape(tok().SurfaceContainer, tok().Warning, 1.5), true);
@@ -1119,6 +1127,14 @@ void DiagramRenderer::RenderSVGObject(std::ostringstream& svg, const DiagramObje
                 << "\" font-size=\"11\" text-anchor=\"middle\" fill=\"" << tok().OnSurface << "\">"
                 << utils::escape_xml(name) << "</text>\n";
         }
+        return;
+    }
+
+    if (type == ObjectType::ForkNode || type == ObjectType::JoinNode) {
+        const auto bar = symbols::sync_bar({r.x, r.y, r.width, r.height});
+        svg << "<rect x=\"" << bar.x << "\" y=\"" << bar.y << "\" width=\"" << bar.width << "\" height=\"" << bar.height
+            << "\" rx=\"" << symbols::SyncBarCornerRadius << "\" ry=\"" << symbols::SyncBarCornerRadius
+            << "\" fill=\"" << tok().OnSurface << "\" />\n";
         return;
     }
 
@@ -1610,6 +1626,20 @@ bool DiagramRenderer::RenderToPNGFile(const Diagram& diagram, Repository& repo, 
                 cairo_arc(cr, cx, cy, d * 0.3, 0, 2 * std::numbers::pi);
                 cairo_fill(cr);
             }
+            continue;
+        }
+
+        if (otype == ObjectType::ForkNode || otype == ObjectType::JoinNode) {
+            const auto bar = symbols::sync_bar({r.x, r.y, r.width, r.height});
+            const double rad = symbols::SyncBarCornerRadius;
+            cairo_new_sub_path(cr);
+            cairo_arc(cr, bar.x + bar.width - rad, bar.y + rad, rad, -std::numbers::pi / 2, 0);
+            cairo_arc(cr, bar.x + bar.width - rad, bar.y + bar.height - rad, rad, 0, std::numbers::pi / 2);
+            cairo_arc(cr, bar.x + rad, bar.y + bar.height - rad, rad, std::numbers::pi / 2, std::numbers::pi);
+            cairo_arc(cr, bar.x + rad, bar.y + rad, rad, std::numbers::pi, 3 * std::numbers::pi / 2);
+            cairo_close_path(cr);
+            cairo_hex(cr, tok().OnSurface);
+            cairo_fill(cr);
             continue;
         }
 

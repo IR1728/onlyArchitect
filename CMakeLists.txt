@@ -237,6 +237,7 @@ set(ONLYARCHITECT_GUI_CORE_SOURCES
     gui/EditElementDialog.cpp
     gui/EditConnectorDialog.hpp
     gui/EditConnectorDialog.cpp
+    gui/MultiplicityCombo.cpp
     gui/EapToQeaTransferDialog.hpp
     gui/EapToQeaTransferDialog.cpp
     gui/SqlConsoleWidget.hpp

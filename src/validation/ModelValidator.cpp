@@ -103,6 +103,14 @@ void check_connectors(const ModelIndex& index, std::vector<Issue>& out) {
                                source->second->GetElementID(), conn->GetConnectorID()});
             }
         }
+        // The filled diamond is drawn at the client end: that end is the whole
+        if (conn->GetType() == ConnectorType::Composition) {
+            if (auto verdict = check_composite_end(conn->GetClientMultiplicity()); !verdict) {
+                out.push_back({Severity::Warning, "composite-multiplicity",
+                               describe(*source->second) + " ◆ " + describe(*target->second) + ": " + verdict.reason,
+                               source->second->GetElementID(), conn->GetConnectorID()});
+            }
+        }
     }
 }
 

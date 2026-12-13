@@ -1,4 +1,5 @@
 #include "UmlSymbolPainter.hpp"
+#include "ea/diagram/SymbolGeometry.hpp"
 #include "DarkTheme.hpp"
 #include "ea/editor/FeatureText.hpp"
 
@@ -811,13 +812,13 @@ void paintDiamond(QPainter* p, const QRectF& rect, const SymbolContent& c) {
     paintLabelBelow(p, rect, c.name, 90.0);
 }
 
+// UML synchronization bar as PlantUML draws it: solid, thin, along the long side of the box
 void paintForkJoinBar(QPainter* p, const QRectF& rect, const SymbolContent& c) {
-    const auto& s = ea::gui::m3();
-    QPainterPath bar;
-    bar.addRoundedRect(rect, 3.0, 3.0);
-    p->fillPath(bar, s.onSurface);
-    p->setPen(QPen(s.primary, 1.0));
-    p->drawPath(bar);
+    const auto bar = ea::symbols::sync_bar({rect.x(), rect.y(), rect.width(), rect.height()});
+    QPainterPath path;
+    path.addRoundedRect(QRectF(bar.x, bar.y, bar.width, bar.height), ea::symbols::SyncBarCornerRadius,
+                        ea::symbols::SyncBarCornerRadius);
+    p->fillPath(path, ea::gui::m3().onSurface);
     paintLabelBelow(p, rect, c.name, 80.0);
 }
 
