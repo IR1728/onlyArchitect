@@ -53,7 +53,7 @@ int childInt(const ea::xml::Node& row, const std::string& tag, int fallback = 0)
 
 void collectKanbanElements(const Package& pkg, std::vector<KanbanCard>& out) {
     for (size_t i = 0; i < pkg.GetElements().size(); ++i) {
-        auto elem = pkg.GetElements().GetAt(static_cast<short>(i));
+        const auto& elem = pkg.GetElements()[i];
         if (!elem) continue;
         if (elem->GetType() == ObjectType::Package || elem->GetType() == ObjectType::Boundary) continue;
         KanbanCard card;
@@ -66,7 +66,7 @@ void collectKanbanElements(const Package& pkg, std::vector<KanbanCard>& out) {
         out.push_back(std::move(card));
     }
     for (size_t i = 0; i < pkg.GetPackages().size(); ++i) {
-        if (auto sub = pkg.GetPackages().GetAt(static_cast<short>(i))) {
+        if (auto sub = pkg.GetPackages()[i]) {
             collectKanbanElements(*sub, out);
         }
     }
@@ -174,7 +174,7 @@ std::vector<KanbanCard> CollaborationService::listKanbanCards(Repository& repo) 
     std::vector<KanbanCard> out;
     if (!repo.IsOpen()) return out;
     for (size_t i = 0; i < repo.GetModels().size(); ++i) {
-        if (auto m = repo.GetModels().GetAt(static_cast<short>(i))) {
+        if (auto m = repo.GetModels()[i]) {
             collectKanbanElements(*m, out);
         }
     }

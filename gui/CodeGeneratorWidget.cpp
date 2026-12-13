@@ -130,7 +130,7 @@ void CodeGeneratorWidget::refreshFromRepository() {
     if (!m_repo.IsOpen()) return;
 
     for (size_t i = 0; i < m_repo.GetModels().size(); ++i) {
-        auto model = m_repo.GetModels().GetAt(static_cast<short>(i));
+        const auto& model = m_repo.GetModels()[i];
         if (!model) continue;
 
         auto modelItem = new QTreeWidgetItem(m_elementTree);
@@ -144,7 +144,7 @@ void CodeGeneratorWidget::refreshFromRepository() {
             if (!pkg) return;
 
             for (size_t p = 0; p < pkg->GetPackages().size(); ++p) {
-                auto sub = pkg->GetPackages().GetAt(static_cast<short>(p));
+                const auto& sub = pkg->GetPackages()[p];
                 if (!sub) continue;
                 auto subItem = new QTreeWidgetItem(parentItem);
                 subItem->setText(0, QString::fromStdString(sub->GetName()));
@@ -154,7 +154,7 @@ void CodeGeneratorWidget::refreshFromRepository() {
             }
 
             for (size_t e = 0; e < pkg->GetElements().size(); ++e) {
-                auto elem = pkg->GetElements().GetAt(static_cast<short>(e));
+                const auto& elem = pkg->GetElements()[e];
                 if (!elem) continue;
                 auto elemItem = new QTreeWidgetItem(parentItem);
                 elemItem->setText(0, QString::fromStdString(elem->GetName()));
@@ -235,7 +235,7 @@ QString CodeGeneratorWidget::generateCpp(std::shared_ptr<ea::Element> elem) {
     if (elem->GetMethods().size() > 0) {
         code += "    // Operations\n";
         for (size_t i = 0; i < elem->GetMethods().size(); ++i) {
-            auto m = elem->GetMethods().GetAt(static_cast<short>(i));
+            const auto& m = elem->GetMethods()[i];
             if (!m) continue;
             QString ret = QString::fromStdString(m->GetReturnType());
             if (ret.isEmpty()) ret = "void";
@@ -249,7 +249,7 @@ QString CodeGeneratorWidget::generateCpp(std::shared_ptr<ea::Element> elem) {
     if (elem->GetAttributes().size() > 0) {
         code += "private:\n";
         for (size_t i = 0; i < elem->GetAttributes().size(); ++i) {
-            auto a = elem->GetAttributes().GetAt(static_cast<short>(i));
+            const auto& a = elem->GetAttributes()[i];
             if (!a) continue;
             QString type = QString::fromStdString(a->GetType());
             if (type.isEmpty()) type = "std::string";
@@ -289,7 +289,7 @@ QString CodeGeneratorWidget::generatePython(std::shared_ptr<ea::Element> elem) {
         code += "        pass\n";
     } else {
         for (size_t i = 0; i < elem->GetAttributes().size(); ++i) {
-            auto a = elem->GetAttributes().GetAt(static_cast<short>(i));
+            const auto& a = elem->GetAttributes()[i];
             if (!a) continue;
             QString name = QString::fromStdString(a->GetName()).replace(" ", "");
             QString type = QString::fromStdString(a->GetType());
@@ -300,7 +300,7 @@ QString CodeGeneratorWidget::generatePython(std::shared_ptr<ea::Element> elem) {
 
     // Methods
     for (size_t i = 0; i < elem->GetMethods().size(); ++i) {
-        auto m = elem->GetMethods().GetAt(static_cast<short>(i));
+        const auto& m = elem->GetMethods()[i];
         if (!m) continue;
         QString name = QString::fromStdString(m->GetName()).replace(" ", "");
         QString ret = QString::fromStdString(m->GetReturnType());
@@ -331,7 +331,7 @@ QString CodeGeneratorWidget::generateJava(std::shared_ptr<ea::Element> elem) {
 
     // Fields
     for (size_t i = 0; i < elem->GetAttributes().size(); ++i) {
-        auto a = elem->GetAttributes().GetAt(static_cast<short>(i));
+        const auto& a = elem->GetAttributes()[i];
         if (!a) continue;
         QString name = QString::fromStdString(a->GetName()).replace(" ", "");
         QString type = QString::fromStdString(a->GetType());
@@ -345,7 +345,7 @@ QString CodeGeneratorWidget::generateJava(std::shared_ptr<ea::Element> elem) {
 
     // Methods
     for (size_t i = 0; i < elem->GetMethods().size(); ++i) {
-        auto m = elem->GetMethods().GetAt(static_cast<short>(i));
+        const auto& m = elem->GetMethods()[i];
         if (!m) continue;
         QString name = QString::fromStdString(m->GetName()).replace(" ", "");
         QString ret = QString::fromStdString(m->GetReturnType());
@@ -367,7 +367,7 @@ QString CodeGeneratorWidget::generateSql(std::shared_ptr<ea::Element> elem) {
     code += "    ea_guid VARCHAR(40) UNIQUE,\n";
 
     for (size_t i = 0; i < elem->GetAttributes().size(); ++i) {
-        auto a = elem->GetAttributes().GetAt(static_cast<short>(i));
+        const auto& a = elem->GetAttributes()[i];
         if (!a) continue;
         QString name = QString::fromStdString(a->GetName()).toLower().replace(" ", "_");
         QString type = QString::fromStdString(a->GetType()).toLower();
@@ -408,7 +408,7 @@ QString CodeGeneratorWidget::generateDocumentation(std::shared_ptr<ea::Element> 
         html += ea::gui::themed("<table border='1' cellspacing='0' cellpadding='6' style='width: 100%; border-color: @outlineVariant; border-collapse: collapse;'>");
         html += ea::gui::themed("<tr style='background-color: @surfaceLow; color: @onSurfaceMuted;'><th>Visibilidad</th><th>Nombre</th><th>Tipo</th><th>Notas</th></tr>");
         for (size_t i = 0; i < elem->GetAttributes().size(); ++i) {
-            auto a = elem->GetAttributes().GetAt(static_cast<short>(i));
+            const auto& a = elem->GetAttributes()[i];
             if (!a) continue;
             QString vis = "+";
             if (a->GetVisibility() == ea::Scope::Private) vis = "-";
@@ -424,7 +424,7 @@ QString CodeGeneratorWidget::generateDocumentation(std::shared_ptr<ea::Element> 
         html += ea::gui::themed("<table border='1' cellspacing='0' cellpadding='6' style='width: 100%; border-color: @outlineVariant; border-collapse: collapse;'>");
         html += ea::gui::themed("<tr style='background-color: @surfaceLow; color: @onSurfaceMuted;'><th>Visibilidad</th><th>Firma</th><th>Tipo Retorno</th></tr>");
         for (size_t i = 0; i < elem->GetMethods().size(); ++i) {
-            auto m = elem->GetMethods().GetAt(static_cast<short>(i));
+            const auto& m = elem->GetMethods()[i];
             if (!m) continue;
             QString vis = "+";
             if (m->GetVisibility() == ea::Scope::Private) vis = "-";
@@ -465,7 +465,7 @@ QString CodeGeneratorWidget::generateRust(std::shared_ptr<ea::Element> elem) {
     if (elem->GetType() == ea::ObjectType::Interface) {
         code += QString("pub trait %1 {\n").arg(typeName);
         for (size_t i = 0; i < elem->GetMethods().size(); ++i) {
-            auto m = elem->GetMethods().GetAt(static_cast<short>(i));
+            const auto& m = elem->GetMethods()[i];
             if (!m) continue;
             QString ret = mapRustType(m->GetReturnType());
             code += QString("    fn %1(&self)%2;\n")
@@ -478,7 +478,7 @@ QString CodeGeneratorWidget::generateRust(std::shared_ptr<ea::Element> elem) {
     code += "#[derive(Debug, Clone)]\n";
     code += QString("pub struct %1 {\n").arg(typeName);
     for (size_t i = 0; i < elem->GetAttributes().size(); ++i) {
-        auto a = elem->GetAttributes().GetAt(static_cast<short>(i));
+        const auto& a = elem->GetAttributes()[i];
         if (!a) continue;
         QString vis = (a->GetVisibility() == ea::Scope::Public) ? "pub " : "";
         code += QString("    %1%2: %3,\n")
@@ -488,7 +488,7 @@ QString CodeGeneratorWidget::generateRust(std::shared_ptr<ea::Element> elem) {
 
     code += QString("impl %1 {\n").arg(typeName);
     for (size_t i = 0; i < elem->GetMethods().size(); ++i) {
-        auto m = elem->GetMethods().GetAt(static_cast<short>(i));
+        const auto& m = elem->GetMethods()[i];
         if (!m) continue;
         QString vis = (m->GetVisibility() == ea::Scope::Public) ? "pub " : "";
         QString ret = mapRustType(m->GetReturnType());
@@ -540,7 +540,7 @@ QString CodeGeneratorWidget::generateCSharp(std::shared_ptr<ea::Element> elem) {
 
     if (!isInterface) {
         for (size_t i = 0; i < elem->GetAttributes().size(); ++i) {
-            auto a = elem->GetAttributes().GetAt(static_cast<short>(i));
+            const auto& a = elem->GetAttributes()[i];
             if (!a) continue;
             code += QString("        %1 %2 %3 { get; set; }\n")
                         .arg(mapCsVis(a->GetVisibility()), mapCsType(a->GetType()), QString::fromStdString(a->GetName()));
@@ -549,7 +549,7 @@ QString CodeGeneratorWidget::generateCSharp(std::shared_ptr<ea::Element> elem) {
     }
 
     for (size_t i = 0; i < elem->GetMethods().size(); ++i) {
-        auto m = elem->GetMethods().GetAt(static_cast<short>(i));
+        const auto& m = elem->GetMethods()[i];
         if (!m) continue;
         QString ret = mapCsType(m->GetReturnType());
         if (isInterface) {

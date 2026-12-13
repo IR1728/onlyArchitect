@@ -145,7 +145,7 @@ EditElementDialog::EditElementDialog(std::shared_ptr<ea::Element> elem, ea::Repo
         if (m_elem) {
             m_attrTable->setRowCount(static_cast<int>(m_elem->GetAttributes().size()));
             for (size_t i = 0; i < m_elem->GetAttributes().size(); ++i) {
-                auto a = m_elem->GetAttributes().GetAt(static_cast<short>(i));
+                const auto& a = m_elem->GetAttributes()[i];
                 if (!a) continue;
                 const QString vis = QString::fromStdString(ea::editor::visibility_symbol(a->GetVisibility()));
                 const QString mult = QString::fromStdString(
@@ -160,7 +160,7 @@ EditElementDialog::EditElementDialog(std::shared_ptr<ea::Element> elem, ea::Repo
 
             m_methTable->setRowCount(static_cast<int>(m_elem->GetMethods().size()));
             for (size_t i = 0; i < m_elem->GetMethods().size(); ++i) {
-                auto m = m_elem->GetMethods().GetAt(static_cast<short>(i));
+                const auto& m = m_elem->GetMethods()[i];
                 if (!m) continue;
                 const QString vis = QString::fromStdString(ea::editor::visibility_symbol(m->GetVisibility()));
                 const QString params = QString::fromStdString(ea::editor::format_parameters(m->GetParameters()));

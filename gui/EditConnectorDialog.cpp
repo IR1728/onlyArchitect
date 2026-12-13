@@ -38,7 +38,7 @@ QStringList EditConnectorDialog::operationsForTarget(ea::Repository& repo, int t
 
     auto collect = [&](const ea::Element& elem) {
         for (size_t i = 0; i < elem.GetMethods().size(); ++i) {
-            if (auto m = elem.GetMethods().GetAt(static_cast<short>(i))) {
+            if (auto m = elem.GetMethods()[i]) {
                 const QString params = QString::fromStdString(ea::editor::format_parameters(m->GetParameters()));
                 QString sig = QString("%1(%2)").arg(QString::fromStdString(m->GetName()), params);
                 if (!m->GetReturnType().empty() && m->GetReturnType() != "void") {

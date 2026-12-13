@@ -791,13 +791,13 @@ void MainWindow::reloadFromRemoteSync(const QString& localPath) {
         // If no diagram tab was open yet and the remote peer created one, open it automatically
         if (m_diagramTabs->count() == 0 && m_repo.GetCounts().diagrams > 0) {
             for (size_t i = 0; i < m_repo.GetModels().size(); ++i) {
-                if (auto m = m_repo.GetModels().GetAt(static_cast<short>(i))) {
+                if (auto m = m_repo.GetModels()[i]) {
                     auto findFirst = [](auto&& self, const ea::Package& pkg) -> int {
                         if (!pkg.GetDiagrams().empty()) {
                             if (auto d = pkg.GetDiagrams().GetAt(0)) return d->GetDiagramID();
                         }
                         for (size_t k = 0; k < pkg.GetPackages().size(); ++k) {
-                            if (auto sub = pkg.GetPackages().GetAt(static_cast<short>(k))) {
+                            if (auto sub = pkg.GetPackages()[k]) {
                                 if (int id = self(self, *sub); id > 0) return id;
                             }
                         }
@@ -912,7 +912,7 @@ int findFirstDiagramId(const ea::Package& pkg) {
         }
     }
     for (size_t i = 0; i < pkg.GetPackages().size(); ++i) {
-        if (auto sub = pkg.GetPackages().GetAt(static_cast<short>(i))) {
+        if (auto sub = pkg.GetPackages()[i]) {
             if (int found = findFirstDiagramId(*sub); found > 0) {
                 return found;
             }
@@ -988,7 +988,7 @@ bool MainWindow::openFileLinkedEapx(const QString& workingQeaPath, const QString
     int firstDiagramId = 0;
     if (counts.diagrams > 0) {
         for (size_t i = 0; i < m_repo.GetModels().size(); ++i) {
-            auto m = m_repo.GetModels().GetAt(static_cast<short>(i));
+            const auto& m = m_repo.GetModels()[i];
             if (m) {
                 firstDiagramId = findFirstDiagramId(*m);
                 if (firstDiagramId > 0) break;
@@ -1653,7 +1653,7 @@ int MainWindow::refineUseCaseToSequence(int useCaseElementId) {
     // Reuse existing linked sequence diagram if already created
     if (auto pkg = m_repo.GetPackageByID(pkgId)) {
         for (size_t i = 0; i < pkg->GetDiagrams().size(); ++i) {
-            if (auto d = pkg->GetDiagrams().GetAt(static_cast<short>(i))) {
+            if (auto d = pkg->GetDiagrams()[i]) {
                 if (d->GetType() == ea::DiagramType::Sequence &&
                     QString::fromStdString(d->GetName()).compare(seqName, Qt::CaseInsensitive) == 0) {
                     onDiagramDoubleClicked(d->GetDiagramID());
@@ -1672,7 +1672,7 @@ int MainWindow::refineUseCaseToSequence(int useCaseElementId) {
     int x = 110;
     bool placedAnyActor = false;
     for (size_t i = 0; i < uc->GetConnectors().size(); ++i) {
-        auto c = uc->GetConnectors().GetAt(static_cast<short>(i));
+        const auto& c = uc->GetConnectors()[i];
         if (!c) continue;
         const int otherId = (c->GetClientID() == useCaseElementId) ? c->GetSupplierID() : c->GetClientID();
         auto other = m_repo.GetElementByID(otherId);

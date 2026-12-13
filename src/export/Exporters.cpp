@@ -27,7 +27,7 @@ std::string PlantUMLExporter::ExportDiagram(const Diagram& diagram, Repository& 
 
     // Export Elements in this diagram
     for (size_t i = 0; i < diagram.GetDiagramObjects().size(); ++i) {
-        auto dobj = diagram.GetDiagramObjects().GetAt(static_cast<short>(i));
+        const auto& dobj = diagram.GetDiagramObjects()[i];
         if (!dobj) continue;
         auto elem = repo.GetElementByID(dobj->GetElementID());
         if (!elem) continue;
@@ -56,7 +56,7 @@ std::string PlantUMLExporter::ExportDiagram(const Diagram& diagram, Repository& 
 
         // Attributes
         for (size_t a = 0; a < elem->GetAttributes().size(); ++a) {
-            auto attr = elem->GetAttributes().GetAt(static_cast<short>(a));
+            const auto& attr = elem->GetAttributes()[a];
             if (!attr) continue;
             char vis = '+';
             if (attr->GetVisibility() == Scope::Private) vis = '-';
@@ -67,7 +67,7 @@ std::string PlantUMLExporter::ExportDiagram(const Diagram& diagram, Repository& 
 
         // Methods
         for (size_t m = 0; m < elem->GetMethods().size(); ++m) {
-            auto meth = elem->GetMethods().GetAt(static_cast<short>(m));
+            const auto& meth = elem->GetMethods()[m];
             if (!meth) continue;
             char vis = '+';
             if (meth->GetVisibility() == Scope::Private) vis = '-';
@@ -81,7 +81,7 @@ std::string PlantUMLExporter::ExportDiagram(const Diagram& diagram, Repository& 
 
     // Export Connectors
     for (size_t i = 0; i < diagram.GetDiagramLinks().size(); ++i) {
-        auto dlink = diagram.GetDiagramLinks().GetAt(static_cast<short>(i));
+        const auto& dlink = diagram.GetDiagramLinks()[i];
         if (!dlink || dlink->IsHidden()) continue;
         auto conn = repo.GetConnectorByID(dlink->GetConnectorID());
         if (!conn) continue;
@@ -119,15 +119,15 @@ std::string PlantUMLExporter::ExportPackage(const Package& package, [[maybe_unus
     uml << "title Package: " << package.GetName() << "\n\n";
 
     for (size_t i = 0; i < package.GetElements().size(); ++i) {
-        auto elem = package.GetElements().GetAt(static_cast<short>(i));
+        const auto& elem = package.GetElements()[i];
         if (!elem) continue;
         uml << "class \"" << elem->GetName() << "\" as E" << elem->GetElementID() << " {\n";
         for (size_t a = 0; a < elem->GetAttributes().size(); ++a) {
-            auto attr = elem->GetAttributes().GetAt(static_cast<short>(a));
+            const auto& attr = elem->GetAttributes()[a];
             if (attr) uml << "  + " << attr->GetName() << " : " << attr->GetType() << "\n";
         }
         for (size_t m = 0; m < elem->GetMethods().size(); ++m) {
-            auto meth = elem->GetMethods().GetAt(static_cast<short>(m));
+            const auto& meth = elem->GetMethods()[m];
             if (meth) uml << "  + " << meth->GetName() << "() : " << meth->GetReturnType() << "\n";
         }
         uml << "}\n";
@@ -164,7 +164,7 @@ static void SerializeElementJSON(std::ostringstream& ss, const Element& elem, in
     // Attributes
     ss << ind << "  \"attributes\": [\n";
     for (size_t i = 0; i < elem.GetAttributes().size(); ++i) {
-        auto a = elem.GetAttributes().GetAt(static_cast<short>(i));
+        const auto& a = elem.GetAttributes()[i];
         if (!a) continue;
         ss << ind << "    {\"id\": " << a->GetAttributeID()
            << ", \"name\": \"" << utils::escape_json(a->GetName()) << "\""
@@ -177,7 +177,7 @@ static void SerializeElementJSON(std::ostringstream& ss, const Element& elem, in
     // Methods
     ss << ind << "  \"methods\": [\n";
     for (size_t i = 0; i < elem.GetMethods().size(); ++i) {
-        auto m = elem.GetMethods().GetAt(static_cast<short>(i));
+        const auto& m = elem.GetMethods()[i];
         if (!m) continue;
         ss << ind << "    {\"id\": " << m->GetMethodID()
            << ", \"name\": \"" << utils::escape_json(m->GetName()) << "\""
@@ -199,7 +199,7 @@ static void SerializePackageJSON(std::ostringstream& ss, const Package& pkg, Rep
     // Elements
     ss << ind << "  \"elements\": [\n";
     for (size_t i = 0; i < pkg.GetElements().size(); ++i) {
-        auto elem = pkg.GetElements().GetAt(static_cast<short>(i));
+        const auto& elem = pkg.GetElements()[i];
         if (!elem) continue;
         SerializeElementJSON(ss, *elem, indent + 4);
         if (i + 1 < pkg.GetElements().size()) ss << ",";
@@ -210,7 +210,7 @@ static void SerializePackageJSON(std::ostringstream& ss, const Package& pkg, Rep
     // Sub-packages
     ss << ind << "  \"packages\": [\n";
     for (size_t i = 0; i < pkg.GetPackages().size(); ++i) {
-        auto sub = pkg.GetPackages().GetAt(static_cast<short>(i));
+        const auto& sub = pkg.GetPackages()[i];
         if (!sub) continue;
         SerializePackageJSON(ss, *sub, repo, indent + 4);
         if (i + 1 < pkg.GetPackages().size()) ss << ",";
@@ -225,7 +225,7 @@ std::string JSONExporter::ExportRepository(Repository& repo) {
     ss << "{\n  \"repository\": {\n    \"version\": \"" << repo.GetLibraryVersion() << "\",\n";
     ss << "    \"models\": [\n";
     for (size_t i = 0; i < repo.GetModels().size(); ++i) {
-        auto m = repo.GetModels().GetAt(static_cast<short>(i));
+        const auto& m = repo.GetModels()[i];
         if (!m) continue;
         SerializePackageJSON(ss, *m, repo, 6);
         if (i + 1 < repo.GetModels().size()) ss << ",";

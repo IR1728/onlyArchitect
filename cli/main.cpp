@@ -53,7 +53,7 @@ void PrintTree(const ea::Package& pkg, int depth = 0, int max_depth = 3) {
     std::cout << indent << "📁 [Package " << pkg.GetPackageID() << "] " << pkg.GetName() << "\n";
 
     for (size_t i = 0; i < pkg.GetElements().size(); ++i) {
-        auto elem = pkg.GetElements().GetAt(static_cast<short>(i));
+        const auto& elem = pkg.GetElements()[i];
         if (!elem) continue;
         std::cout << indent << "   📦 [" << ea::to_string(elem->GetType()) << "] "
                   << elem->GetName()
@@ -62,7 +62,7 @@ void PrintTree(const ea::Package& pkg, int depth = 0, int max_depth = 3) {
     }
 
     for (size_t i = 0; i < pkg.GetDiagrams().size(); ++i) {
-        auto diag = pkg.GetDiagrams().GetAt(static_cast<short>(i));
+        const auto& diag = pkg.GetDiagrams()[i];
         if (!diag) continue;
         std::cout << indent << "   📊 [Diagram " << diag->GetDiagramID() << " - "
                   << ea::to_string(diag->GetType()) << "] " << diag->GetName()
@@ -71,7 +71,7 @@ void PrintTree(const ea::Package& pkg, int depth = 0, int max_depth = 3) {
     }
 
     for (size_t i = 0; i < pkg.GetPackages().size(); ++i) {
-        auto sub = pkg.GetPackages().GetAt(static_cast<short>(i));
+        const auto& sub = pkg.GetPackages()[i];
         if (sub) PrintTree(*sub, depth + 1, max_depth);
     }
 }
@@ -132,7 +132,7 @@ int main(int argc, char* argv[]) {
                   << "====================================================\n";
         std::cout << "\nRoot Models in Repository:\n";
         for (size_t i = 0; i < repo.GetModels().size(); ++i) {
-            auto m = repo.GetModels().GetAt(static_cast<short>(i));
+            const auto& m = repo.GetModels()[i];
             if (m) {
                 std::cout << "  - [" << m->GetPackageID() << "] " << m->GetName()
                           << " (GUID: " << m->GetPackageGUID() << ")\n";
@@ -148,7 +148,7 @@ int main(int argc, char* argv[]) {
         }
         std::cout << "\n=== Repository Tree (Max Depth: " << max_depth << ") ===\n";
         for (size_t i = 0; i < repo.GetModels().size(); ++i) {
-            auto m = repo.GetModels().GetAt(static_cast<short>(i));
+            const auto& m = repo.GetModels()[i];
             if (m) PrintTree(*m, 0, max_depth);
         }
         return 0;

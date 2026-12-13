@@ -423,7 +423,7 @@ void SqliteStorageEngine::LoadDiagramDetails(Diagram& diag) {
     // Discover implicit connectors between diagram objects (EA convention: connectors between visible objects belong to diagram unless explicitly hidden)
     std::string obj_ids_str;
     for (size_t i = 0; i < diag.GetDiagramObjects().size(); ++i) {
-        auto obj = diag.GetDiagramObjects().GetAt(static_cast<short>(i));
+        const auto& obj = diag.GetDiagramObjects()[i];
         if (obj) {
             if (!obj_ids_str.empty()) obj_ids_str += ",";
             obj_ids_str += std::to_string(obj->GetElementID());
@@ -1126,7 +1126,7 @@ bool SqliteStorageEngine::SaveDiagram(Diagram& diag) {
     }
 
     for (size_t i = 0; i < diag.GetDiagramObjects().size(); ++i) {
-        auto obj = diag.GetDiagramObjects().GetAt(static_cast<short>(i));
+        const auto& obj = diag.GetDiagramObjects()[i];
         if (obj) {
             SaveDiagramObject(diag.GetDiagramID(), *obj);
         }

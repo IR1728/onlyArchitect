@@ -1387,11 +1387,11 @@ private:
         }
         int longest = nameChars + (e.GetStereotype().empty() ? 0 : 4);
         for (size_t k = 0; k < e.GetAttributes().size(); ++k) {
-            const auto a = e.GetAttributes().GetAt(static_cast<short>(k));
+            const auto& a = e.GetAttributes()[k];
             if (a) longest = std::max(longest, static_cast<int>(a->GetName().size() + a->GetType().size()) + 5);
         }
         for (size_t k = 0; k < e.GetMethods().size(); ++k) {
-            const auto m = e.GetMethods().GetAt(static_cast<short>(k));
+            const auto& m = e.GetMethods()[k];
             if (!m) continue;
             int len = static_cast<int>(m->GetName().size() + m->GetReturnType().size()) + 6;
             for (const auto& prm : m->GetParameters()) len += static_cast<int>(prm.name.size() + prm.type.size()) + 4;
