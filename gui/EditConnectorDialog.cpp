@@ -1,8 +1,10 @@
 #include "EditConnectorDialog.hpp"
 #include "DarkTheme.hpp"
 #include "M3Icons.hpp"
+#include "MultiplicityCombo.hpp"
 #include "ea/diagram/SequenceModel.hpp"
 #include "ea/editor/FeatureText.hpp"
+#include "ea/validation/ConnectionRules.hpp"
 #include <QFormLayout>
 #include <QGroupBox>
 #include <QHBoxLayout>
@@ -13,7 +15,6 @@
 
 namespace {
 
-const QStringList kMultiplicities = {"", "1", "0..1", "0..*", "1..*", "*", "0..n", "1..n"};
 const QStringList kDirections = {
     "Unspecified",
     "Source -> Destination",
@@ -170,36 +171,36 @@ EditConnectorDialog::EditConnectorDialog(std::shared_ptr<ea::Connector> conn, ea
 
     root->addLayout(form);
 
-    // Source & Target Roles + Multiplicities for Domain / Class / Structural diagrams
+    // Source & Target Roles + Multiplicities: association ends of class / domain model diagrams
     if (!m_isMessage) {
-        auto* endsRow = new QHBoxLayout();
+        m_endsBox = new QWidget(this);
+        auto* endsRow = new QHBoxLayout(m_endsBox);
+        endsRow->setContentsMargins(0, 0, 0, 0);
         endsRow->setSpacing(10);
 
-        auto* srcGroup = new QGroupBox("Extremo Origen (Client)", this);
-        auto* srcForm = new QFormLayout(srcGroup);
-        m_sourceRoleEdit = new QLineEdit(m_conn ? QString::fromStdString(m_conn->GetClientRole()) : QString(), srcGroup);
-        m_sourceRoleEdit->setPlaceholderText("Ej. pedido");
-        m_sourceMultCombo = new QComboBox(srcGroup);
-        m_sourceMultCombo->setEditable(true);
-        m_sourceMultCombo->addItems(kMultiplicities);
-        if (m_conn) m_sourceMultCombo->setEditText(QString::fromStdString(m_conn->GetClientMultiplicity()));
-        srcForm->addRow("Rol:", m_sourceRoleEdit);
-        srcForm->addRow("Multiplicidad:", m_sourceMultCombo);
-
-        auto* dstGroup = new QGroupBox("Extremo Destino (Supplier)", this);
-        auto* dstForm = new QFormLayout(dstGroup);
-        m_targetRoleEdit = new QLineEdit(m_conn ? QString::fromStdString(m_conn->GetSupplierRole()) : QString(), dstGroup);
-        m_targetRoleEdit->setPlaceholderText("Ej. items");
-        m_targetMultCombo = new QComboBox(dstGroup);
-        m_targetMultCombo->setEditable(true);
-        m_targetMultCombo->addItems(kMultiplicities);
-        if (m_conn) m_targetMultCombo->setEditText(QString::fromStdString(m_conn->GetSupplierMultiplicity()));
-        dstForm->addRow("Rol:", m_targetRoleEdit);
-        dstForm->addRow("Multiplicidad:", m_targetMultCombo);
-
-        endsRow->addWidget(srcGroup, 1);
-        endsRow->addWidget(dstGroup, 1);
-        root->addLayout(endsRow);
+        auto addEnd = [&](QGroupBox*& group, QLineEdit*& roleEdit, QComboBox*& multCombo, QLabel*& hint,
+                          const std::string& role, const std::string& mult, const QString& rolePlaceholder) {
+            group = new QGroupBox(m_endsBox);
+            auto* endForm = new QFormLayout(group);
+            roleEdit = new QLineEdit(QString::fromStdString(role), group);
+            roleEdit->setPlaceholderText(rolePlaceholder);
+            multCombo = ea::gui::createMultiplicityCombo(group, QString::fromStdString(mult));
+            hint = new QLabel(group);
+            hint->setWordWrap(true);
+            endForm->addRow("Rol:", roleEdit);
+            endForm->addRow("Multiplicidad:", multCombo);
+            endForm->addRow(QString(), hint);
+            endsRow->addWidget(group, 1);
+            connect(multCombo, &QComboBox::editTextChanged, this, &EditConnectorDialog::refreshEnds);
+        };
+        addEnd(m_sourceGroup, m_sourceRoleEdit, m_sourceMultCombo, m_sourceMultHint,
+               m_conn ? m_conn->GetClientRole() : std::string(), m_conn ? m_conn->GetClientMultiplicity() : std::string(),
+               "Ej. pedido");
+        addEnd(m_targetGroup, m_targetRoleEdit, m_targetMultCombo, m_targetMultHint,
+               m_conn ? m_conn->GetSupplierRole() : std::string(), m_conn ? m_conn->GetSupplierMultiplicity() : std::string(),
+               "Ej. items");
+        root->addWidget(m_endsBox);
+        if (m_typeCombo) connect(m_typeCombo, &QComboBox::currentTextChanged, this, &EditConnectorDialog::refreshEnds);
     }
 
     auto* notesLabel = new QLabel(m_isMessage ? "Guarda / Notas del mensaje:" : "Notas / Condición de extensión:", this);
@@ -216,20 +217,54 @@ EditConnectorDialog::EditConnectorDialog(std::shared_ptr<ea::Connector> conn, ea
     auto* cancelBtn = new QPushButton("Cancelar", this);
     cancelBtn->setAutoDefault(false);
     cancelBtn->setDefault(false);
-    auto* saveBtn = new QPushButton("Guardar cambios", this);
-    saveBtn->setAutoDefault(true);
-    saveBtn->setDefault(true);
-    ea::gui::M3Icons::decorate(saveBtn, "save", 16);
-    ea::gui::setThemedStyleSheet(saveBtn, "QPushButton { background-color: @primaryStrong; color: white; font-weight: bold; padding: 7px 16px; border-radius: 12px; }");
+    m_saveBtn = new QPushButton("Guardar cambios", this);
+    m_saveBtn->setAutoDefault(true);
+    m_saveBtn->setDefault(true);
+    ea::gui::M3Icons::decorate(m_saveBtn, "save", 16);
+    ea::gui::setThemedStyleSheet(m_saveBtn, "QPushButton { background-color: @primaryStrong; color: white; font-weight: bold; padding: 7px 16px; border-radius: 12px; }"
+                                            "QPushButton:disabled { background-color: @surfaceContainer; color: @onSurfaceMuted; }");
     btnRow->addWidget(cancelBtn);
-    btnRow->addWidget(saveBtn);
+    btnRow->addWidget(m_saveBtn);
     root->addLayout(btnRow);
 
     connect(cancelBtn, &QPushButton::clicked, this, &QDialog::reject);
-    connect(saveBtn, &QPushButton::clicked, this, &EditConnectorDialog::onSave);
+    connect(m_saveBtn, &QPushButton::clicked, this, &EditConnectorDialog::onSave);
+    refreshEnds();
     connect(m_nameCombo->lineEdit(), &QLineEdit::returnPressed, this, &EditConnectorDialog::onSave);
     m_nameCombo->lineEdit()->setFocus();
     m_nameCombo->lineEdit()->selectAll();
+}
+
+void EditConnectorDialog::refreshEnds() {
+    if (!m_endsBox) return;
+    const auto type = m_typeCombo ? ea::connector_type_from_string(m_typeCombo->currentText().toStdString())
+                                  : ea::ConnectorType::Association;
+    const bool hasEnds = ea::validation::has_end_multiplicity(type);
+    m_endsBox->setVisible(hasEnds);
+
+    const bool whole = type == ea::ConnectorType::Composition || type == ea::ConnectorType::Aggregation;
+    const QString diamond = type == ea::ConnectorType::Composition ? "◆" : "◇";
+    m_sourceGroup->setTitle(whole ? QString("Origen · el todo %1").arg(diamond) : QString("Extremo Origen (Client)"));
+    m_targetGroup->setTitle(whole ? QString("Destino · la parte") : QString("Extremo Destino (Supplier)"));
+
+    bool valid = true;
+    auto explain = [&](QComboBox* combo, QLabel* hint, bool compositeWhole) {
+        const std::string text = combo->currentText().trimmed().toStdString();
+        if (const auto verdict = ea::validation::check_multiplicity(text); !verdict) {
+            valid = false;
+            hint->setText(QString::fromStdString(verdict.reason));
+            ea::gui::setThemedStyleSheet(hint, "color: @error; font-size: 11px;");
+        } else if (const auto composite = ea::validation::check_composite_end(text); compositeWhole && !composite) {
+            hint->setText(QString::fromStdString(composite.reason)); // UML rule, but saving is still allowed
+            ea::gui::setThemedStyleSheet(hint, "color: @warning; font-size: 11px;");
+        } else {
+            hint->setText(QString::fromStdString(ea::validation::describe_multiplicity(text)));
+            ea::gui::setThemedStyleSheet(hint, "color: @onSurfaceVariant; font-size: 11px;");
+        }
+    };
+    explain(m_sourceMultCombo, m_sourceMultHint, type == ea::ConnectorType::Composition);
+    explain(m_targetMultCombo, m_targetMultHint, false);
+    if (m_saveBtn) m_saveBtn->setEnabled(valid || !hasEnds);
 }
 
 void EditConnectorDialog::onSave() {
@@ -237,6 +272,7 @@ void EditConnectorDialog::onSave() {
         reject();
         return;
     }
+    if (m_saveBtn && !m_saveBtn->isEnabled()) return; // an invalid multiplicity (Enter in the name field)
 
     m_conn->SetName(m_nameCombo->currentText().trimmed().toStdString());
     m_conn->SetNotes(m_notesEdit->toPlainText().trimmed().toStdString());

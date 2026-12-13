@@ -19,6 +19,9 @@ public:
     virtual void endpointDestroyed(class DiagramElementItem* item) = 0;
 };
 
+// Which of a symbol's colors the user asked to change from its context menu
+enum class SymbolColorPart { Fill, Line, Reset };
+
 class DiagramElementItem : public QGraphicsObject {
     Q_OBJECT
 public:
@@ -83,6 +86,7 @@ signals:
     void addAttributeRequested(int elementId);
     void addOperationRequested(int elementId);
     void refineToSequenceRequested(int elementId);
+    void colorChangeRequested(int elementId, SymbolColorPart part);
 
 protected:
     QVariant itemChange(GraphicsItemChange change, const QVariant& value) override;

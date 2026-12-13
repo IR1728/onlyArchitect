@@ -108,20 +108,38 @@ int main(int argc, char* argv[]) {
             if (le->placeholderText().contains("pedido")) le->setText("pedido");
             if (le->placeholderText().contains("items")) le->setText("items");
         }
+        // Multiplicity fields: the list explains each value, the field keeps only the value
+        QList<QComboBox*> multCombos;
         for (auto* cb : combos) {
-            if (cb->findText("1..*") >= 0 && cb->currentText().isEmpty()) {
-                cb->setEditText("1..*");
-            }
+            if (cb->findData("1..*") >= 0) multCombos.append(cb);
         }
+        assert(multCombos.size() == 2 && "one per association end");
+        QPushButton* save = nullptr;
         for (auto* btn : dlg.findChildren<QPushButton*>()) {
-            if (btn->text().contains("Guardar")) { btn->click(); break; }
+            if (btn->text().contains("Guardar")) save = btn;
         }
+        assert(save);
+        QComboBox* typeCombo = nullptr;
+        for (auto* cb : combos) {
+            if (cb->findText("Generalization") >= 0) typeCombo = cb;
+        }
+        assert(typeCombo);
+        typeCombo->setCurrentText("Generalization"); // UML: no multiplicity on a generalization
+        assert(!multCombos[0]->isVisibleTo(&dlg));
+        typeCombo->setCurrentText("Association");
+        assert(multCombos[0]->isVisibleTo(&dlg));
+        multCombos[0]->setEditText("5..2"); // invalid: saving is blocked
+        assert(!save->isEnabled());
+        multCombos[0]->setEditText("1");
+        multCombos[1]->setEditText("1..*");
+        assert(save->isEnabled());
+        save->click();
         assert(dlg.isModified());
 
         auto check = r.GetConnectorByID(assocId);
         assert(check && check->GetName() == "contiene");
         assert(check->GetClientRole() == "pedido" && check->GetSupplierRole() == "items");
-        assert(check->GetSupplierMultiplicity() == "1..*");
+        assert(check->GetClientMultiplicity() == "1" && check->GetSupplierMultiplicity() == "1..*");
         r.CloseFile();
     }
     std::cout << "  ✓ Domain connector roles, name & multiplicities (1..*) edited & persisted\n";

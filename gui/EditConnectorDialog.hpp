@@ -2,6 +2,9 @@
 
 #include <QComboBox>
 #include <QDialog>
+#include <QGroupBox>
+#include <QLabel>
+#include <QPushButton>
 #include <QLineEdit>
 #include <QTextEdit>
 #include <memory>
@@ -22,6 +25,11 @@ private slots:
     void onSave();
 
 private:
+    // Shows the association ends only for association kinds, labels the whole of a composition /
+    // aggregation, explains each multiplicity and blocks saving an invalid one
+    void refreshEnds();
+
+private:
     std::shared_ptr<ea::Connector> m_conn;
     ea::Repository& m_repo;
     bool m_isMessage{false};
@@ -39,6 +47,12 @@ private:
     QComboBox* m_sourceMultCombo{nullptr};
     QLineEdit* m_targetRoleEdit{nullptr};
     QComboBox* m_targetMultCombo{nullptr};
+    QWidget* m_endsBox{nullptr};
+    QGroupBox* m_sourceGroup{nullptr};
+    QGroupBox* m_targetGroup{nullptr};
+    QLabel* m_sourceMultHint{nullptr};
+    QLabel* m_targetMultHint{nullptr};
+    QPushButton* m_saveBtn{nullptr};
 
     QTextEdit* m_notesEdit{nullptr};
 };

@@ -1,3 +1,6 @@
+#ifdef NDEBUG
+#undef NDEBUG
+#endif
 #include <QApplication>
 #include <QPixmap>
 #include <QFile>
@@ -18,6 +21,8 @@
 #include "gui/RibbonBarWidget.hpp"
 #include "ea/repository/Repository.hpp"
 #include "gui/DarkTheme.hpp"
+#include "gui/WorkspaceLayouts.hpp"
+#include "gui/StartPageWidget.hpp"
 #include "ea/repository/EapxImporter.hpp"
 
 int main(int argc, char* argv[]) {
@@ -31,6 +36,19 @@ int main(int argc, char* argv[]) {
     std::cout << "==========================================\n";
     std::cout << " Running onlyArchitect 8-Views Verification Suite\n";
     std::cout << "==========================================\n";
+
+    {
+        // Startup: always the start page, even when a saved workspace layout is restored on startup
+        ea::gui::WorkspaceLayoutStore store;
+        store.setLoadOnStartup(true);
+        store.setLastApplied("Default");
+        MainWindow startup;
+        startup.show();
+        auto* start = startup.findChild<ea::gui::StartPageWidget*>();
+        assert(start && start->isVisible() && "the program opens on the start page");
+        store.setLoadOnStartup(false);
+        std::cout << "[Inicio] La aplicación arranca en la página de inicio\n";
+    }
 
     MainWindow window;
     window.resize(1440, 900);

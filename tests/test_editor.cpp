@@ -9,6 +9,7 @@
 #include <iostream>
 #include <string>
 #include <vector>
+#include "ea/diagram/ObjectStyle.hpp"
 #include "ea/editor/EditCommands.hpp"
 #include "ea/repository/Repository.hpp"
 
@@ -178,6 +179,45 @@ int main() {
     }
     assert(move.description() == "Mover elemento");
     std::cout << "  ✓ ChangeGeometryCommand: idempotent execute, undo\n";
+
+    // 5b. Symbol colors: EA's ObjectStyle BCol / LCol (COLORREF 0x00BBGGRR), undoable, saved with the diagram
+    {
+        using namespace ea::style;
+        const auto red = symbol_colors("DUID=AB12;BCol=255;LCol=-1;");
+        assert(red.fill == Rgb{0xFF0000} && !red.line && "BCol=255 is red in a COLORREF; -1 is the default");
+        const std::string styled = with_symbol_colors("DUID=AB12;BCol=255;", {Rgb{0x336699}, Rgb{0x112233}});
+        assert(styled.find("DUID=AB12;") != std::string::npos && "EA's other keys are kept");
+        assert(symbol_colors(styled) == (SymbolColors{Rgb{0x336699}, Rgb{0x112233}}));
+        assert(with_symbol_colors(styled, {}) == "DUID=AB12;" && "reset leaves only EA's own keys");
+        assert(to_hex(0x336699) == "#336699" && is_dark(0x112233) && !is_dark(0xffeecc));
+
+        std::shared_ptr<ea::DiagramObject> objA;
+        for (const auto& o : diagram->GetDiagramObjects()) {
+            if (o->GetElementID() == a) objA = o;
+        }
+        assert(objA);
+        const std::string before = objA->GetStyle();
+        const std::string after = with_symbol_colors(before, {Rgb{0x336699}, std::nullopt});
+        observer.events.clear();
+        ChangeSymbolStyleCommand color(ctx, {{a, before, after}}, "Color de relleno");
+        color.execute();
+        assert(objA->GetStyle() == after && observer.saw("changed:" + std::to_string(a)) && observer.saw("model"));
+        color.undo();
+        assert(objA->GetStyle() == before);
+        color.execute();
+        assert(repo.SaveDiagram(*diagram));
+        ea::Repository reopened; // a second connection reads what was written to the file
+        assert(reopened.OpenFile(db.string()));
+        bool found = false;
+        for (const auto& o : reopened.GetDiagramByID(diagram->GetDiagramID())->GetDiagramObjects()) {
+            if (o->GetElementID() == a) found = symbol_colors(o->GetStyle()).fill == Rgb{0x336699};
+        }
+        assert(found && "the color survives save and reopen");
+        reopened.CloseFile();
+        color.undo();
+        assert(color.description() == "Color de relleno");
+    }
+    std::cout << "  ✓ Symbol colors: EA ObjectStyle BCol/LCol, undo, saved and reopened\n";
 
     // 6. Editing properties; a failed save restores the previous state in memory
     auto elemA = repo.GetElementByID(a);

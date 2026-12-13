@@ -1,4 +1,5 @@
 #include "DiagramElementItem.hpp"
+#include "ea/diagram/ObjectStyle.hpp"
 #include "DarkTheme.hpp"
 #include "M3Icons.hpp"
 #include <QApplication>
@@ -325,6 +326,16 @@ void DiagramElementItem::contextMenuEvent(QGraphicsSceneContextMenuEvent* event)
         addAttrAct = menu.addAction(ea::gui::M3Icons::icon("add"), "Añadir atributo...");
         addMethAct = menu.addAction(ea::gui::M3Icons::icon("add"), "Añadir operación / método...");
     }
+    // Optional colors for this symbol on this diagram (kept in EA's ObjectStyle)
+    menu.addSeparator();
+    QMenu* colorMenu = menu.addMenu(ea::gui::M3Icons::icon("palette"), "Color");
+    auto fillAct = colorMenu->addAction(ea::gui::M3Icons::icon("format_color_fill"), "Color de relleno...");
+    auto lineAct = colorMenu->addAction(ea::gui::M3Icons::icon("border_color"), "Color de contorno...");
+    colorMenu->addSeparator();
+    auto resetColorAct = colorMenu->addAction(ea::gui::M3Icons::icon("format_color_reset"), "Restablecer colores del tema");
+    const auto colors = m_dobj ? ea::style::symbol_colors(m_dobj->GetStyle()) : ea::style::SymbolColors{};
+    resetColorAct->setEnabled(colors.fill.has_value() || colors.line.has_value());
+
     menu.addSeparator();
     auto removeAct = menu.addAction(ea::gui::M3Icons::icon("visibility_off"), "Quitar solo del diagrama");
     auto deleteModelAct = menu.addAction(ea::gui::M3Icons::icon("delete_forever"), "Eliminar del modelo permanentemente...");
@@ -340,6 +351,12 @@ void DiagramElementItem::contextMenuEvent(QGraphicsSceneContextMenuEvent* event)
         if (m_elem) emit addAttributeRequested(getElementId());
     } else if (addMethAct && selectedAct == addMethAct) {
         if (m_elem) emit addOperationRequested(getElementId());
+    } else if (selectedAct == fillAct) {
+        emit colorChangeRequested(getElementId(), SymbolColorPart::Fill);
+    } else if (selectedAct == lineAct) {
+        emit colorChangeRequested(getElementId(), SymbolColorPart::Line);
+    } else if (selectedAct == resetColorAct) {
+        emit colorChangeRequested(getElementId(), SymbolColorPart::Reset);
     } else if (selectedAct == removeAct) {
         emit removeRequested(getElementId());
     } else if (selectedAct == deleteModelAct) {
@@ -432,6 +449,11 @@ uml_symbols::SymbolContent DiagramElementItem::symbolContent() const {
     c.ntype = m_elem->GetNType();
     c.isContainer = m_isContainer;
     c.name = QString::fromStdString(m_elem->GetName());
+    if (m_dobj) { // per-symbol colors chosen with right click (EA's ObjectStyle BCol / LCol)
+        const auto colors = ea::style::symbol_colors(m_dobj->GetStyle());
+        if (colors.fill) c.fill = QColor::fromRgb(*colors.fill);
+        if (colors.line) c.line = QColor::fromRgb(*colors.line);
+    }
     c.stereotype = QString::fromStdString(m_elem->GetStereotype());
     if (c.type == ea::ObjectType::Interface && c.stereotype.isEmpty()) c.stereotype = QStringLiteral("interface");
     else if (c.type == ea::ObjectType::Enumeration && c.stereotype.isEmpty()) c.stereotype = QStringLiteral("enumeration");

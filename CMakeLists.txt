@@ -85,6 +85,7 @@ set(ONLYARCHITECT_SOURCES
     src/diagram/DiagramLayout.cpp
     src/diagram/LayeredLayout.cpp
     src/diagram/UmlDiagramKinds.cpp
+    src/diagram/ObjectStyle.cpp
     src/diagram/DiagramPalette.cpp
     src/diagram/SequenceModel.cpp
     src/xml/Xml.cpp
@@ -237,6 +238,7 @@ set(ONLYARCHITECT_GUI_CORE_SOURCES
     gui/EditElementDialog.cpp
     gui/EditConnectorDialog.hpp
     gui/EditConnectorDialog.cpp
+    gui/MultiplicityCombo.cpp
     gui/EapToQeaTransferDialog.hpp
     gui/EapToQeaTransferDialog.cpp
     gui/SqlConsoleWidget.hpp

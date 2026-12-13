@@ -17,6 +17,8 @@
 #include <iostream>
 #include "ea/repository/Repository.hpp"
 #include "gui/DiagramConnectorItem.hpp"
+#include "ea/diagram/DiagramRenderer.hpp"
+#include "ea/diagram/ObjectStyle.hpp"
 #include "gui/DiagramView.hpp"
 #include "gui/ElementDrag.hpp"
 #include "gui/MainWindow.hpp"
@@ -201,6 +203,63 @@ int main(int argc, char* argv[]) {
     const int steps = view->undoStack()->count();
     assert(!view->placeElement(loose, QPointF(800, 300)) && !refused.isEmpty() && view->undoStack()->count() == steps);
     std::cout << "  ✓ Explorer → canvas: placed where dropped with its relationships; undo; no duplicates\n";
+
+    // 5b. Bendpoints: a plain drag on a line never bends it; Ctrl+drag adds a bendpoint (undoable)
+    {
+        DiagramConnectorItem* line = nullptr;
+        for (auto* i : view->scene()->items()) {
+            if (auto* c = dynamic_cast<DiagramConnectorItem*>(i)) line = c;
+        }
+        assert(line && line->getDiagramLink());
+        line->getDiagramLink()->SetPath("");
+        line->updatePosition();
+        // straight line between the two symbols: the midpoint of their centres lies on it
+        const QPointF on = (view->elementItem(loose)->sceneBoundingRect().center() +
+                            view->elementItem(linked)->sceneBoundingRect().center()) / 2;
+        assert(view->scene()->itemAt(on, QTransform()) == line);
+        drag(*view, on, on + QPointF(0, 80));
+        assert(line->getDiagramLink()->GetPath().empty() && "plain drag: no bendpoint");
+        const int before = view->undoStack()->count();
+        drag(*view, on, on + QPointF(0, 80), Qt::ControlModifier);
+        assert(!line->getDiagramLink()->GetPath().empty() && "Ctrl+drag adds a bendpoint");
+        assert(line->isSelected() && "Ctrl does not toggle the line's selection off");
+        assert(view->undoStack()->count() == before + 1);
+        view->undoStack()->undo();
+        assert(line->getDiagramLink()->GetPath().empty());
+    }
+    std::cout << "  ✓ Bendpoints: plain drag leaves the line straight, Ctrl+drag bends it, undo\n";
+
+    // 5c. Symbol colors (right click → Color): one undoable step for every selected symbol, kept in
+    //     EA's ObjectStyle, shown in exports; "Restablecer" on one of the selection resets them all
+    {
+        const auto styleOf = [&](int id) { return view->elementItem(id)->getDiagramObject()->GetStyle(); };
+        const int steps = view->undoStack()->index();
+        assert(view->setSymbolColor({loose, linked}, SymbolColorPart::Fill, QColor("#336699")));
+        assert(view->setSymbolColor({loose}, SymbolColorPart::Line, QColor("#cc3300")));
+        assert(view->undoStack()->index() == steps + 2 && "one step per color change, however many symbols");
+        assert(ea::style::symbol_colors(styleOf(loose)) ==
+               (ea::style::SymbolColors{ea::style::Rgb{0x336699}, ea::style::Rgb{0xcc3300}}));
+        assert(ea::style::symbol_colors(styleOf(linked)).fill == ea::style::Rgb{0x336699});
+        assert(!view->setSymbolColor({loose}, SymbolColorPart::Line, QColor("#cc3300")) && "no change, no step");
+
+        ea::Repository files; // the exporters read elements from the file, the colors from the diagram
+        assert(files.OpenFile(db.string()));
+        const std::string svg = ea::DiagramRenderer().RenderToSVG(*view->getDiagram(), files);
+        assert(svg.find("#336699") != std::string::npos && svg.find("#cc3300") != std::string::npos);
+        files.CloseFile();
+
+        view->scene()->clearSelection();
+        view->elementItem(loose)->setSelected(true);
+        view->elementItem(linked)->setSelected(true);
+        emit view->elementItem(loose)->colorChangeRequested(loose, SymbolColorPart::Reset); // the menu's reset
+        assert(styleOf(loose).find("BCol") == std::string::npos && styleOf(linked).find("BCol") == std::string::npos);
+        view->undoStack()->undo(); // back to both colored
+        assert(ea::style::symbol_colors(styleOf(linked)).fill == ea::style::Rgb{0x336699});
+        view->undoStack()->undo();
+        view->undoStack()->undo();
+        assert(styleOf(loose).find("BCol") == std::string::npos && styleOf(loose).find("LCol") == std::string::npos);
+    }
+    std::cout << "  ✓ Symbol colors: fill / outline for the selection, one undo step, SVG export, reset\n";
 
     // 6. Activity container detection, ExceptionHandler/InterruptFlow types, and initial zoom floor
     assert(ea::object_type_from_string("ExceptionHandler") == ea::ObjectType::ExceptionHandler);

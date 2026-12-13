@@ -9,7 +9,9 @@
 
 #include <functional>
 #include <memory>
+#include <span>
 #include <string>
+#include <string_view>
 #include <vector>
 #include "ea/core/Types.hpp"
 #include "ea/model/Element.hpp"
@@ -41,5 +43,23 @@ RuleVerdict check_new_connection(ConnectorType type, const Element& source, cons
 // UML multiplicity ("1", "0..1", "*", "1..*", "2..5"). Bounds that are expressions ("n", "[Max]")
 // are accepted as such; only what is certainly wrong is rejected (e.g. "1..", "*..1", "5..2").
 RuleVerdict check_multiplicity(const std::string& multiplicity);
+
+// The multiplicities offered for an association end, with what each one means for the domain
+struct MultiplicityPreset {
+    std::string_view value;   // "0..1"
+    std::string_view meaning; // "opcional: cero o uno"
+};
+std::span<const MultiplicityPreset> multiplicity_presets();
+
+// Plain-language reading of a multiplicity ("uno o más", "entre 2 y 5"); empty if it is not valid
+std::string describe_multiplicity(const std::string& multiplicity);
+
+// Only association ends carry a multiplicity in UML (Association, Aggregation, Composition);
+// a generalization, realization or dependency does not
+bool has_end_multiplicity(ConnectorType type);
+
+// The composite (whole) end of a composition: a part belongs to at most one whole at a time,
+// so that end is "1" or "0..1" (UML 2.5.1 §9.5.3)
+RuleVerdict check_composite_end(const std::string& multiplicity);
 
 } // namespace ea::validation

@@ -1,4 +1,5 @@
 #include "PropertiesWidget.hpp"
+#include "MultiplicityCombo.hpp"
 #include "DarkTheme.hpp"
 #include <QCheckBox>
 #include <QComboBox>
@@ -230,6 +231,7 @@ QWidget* PropertiesWidget::buildAttributesTab() {
     layout->addWidget(m_attributeButtons);
 
     m_attributesTable = featureTable({"Vis", "Name", "Type", "Mult.", "Initial", "Static"}, page);
+    m_attributesTable->setItemDelegateForColumn(AttrMultiplicity, new ea::gui::MultiplicityDelegate(m_attributesTable));
     m_attributesTable->setObjectName("attributesTable");
     m_attributesTable->setToolTip("Vis: + público, - privado, # protegido, ~ paquete · Mult.: 1, 0..1, *, 1..*");
     layout->addWidget(m_attributesTable);

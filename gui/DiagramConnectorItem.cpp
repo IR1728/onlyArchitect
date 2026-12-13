@@ -625,7 +625,7 @@ void DiagramConnectorItem::paint(QPainter* painter, const QStyleOptionGraphicsIt
     // 4. Interactive bendpoint handles when selected (lets user drag & reshape any connector line)
     if (isSelected && !isSequenceMessage() && m_points.size() >= 2) {
         painter->save();
-        // Subtle hollow midpoint handles on each long segment (hint that dragging bends the line)
+        // Subtle hollow midpoint handles on each long segment (hint that Ctrl+dragging bends the line)
         painter->setPen(QPen(ea::gui::withAlpha(ea::gui::m3().primary, 185), 1.4));
         painter->setBrush(ea::gui::m3().surfaceLowest);
         for (size_t i = 0; i + 1 < m_points.size(); ++i) {
@@ -699,17 +699,22 @@ void DiagramConnectorItem::mousePressEvent(QGraphicsSceneMouseEvent* event) {
             m_dragBeforePath = m_dlink->GetPath();
             m_dragBeforeGeometry = m_dlink->GetGeometry();
             m_waypointMoved = false;
+            m_draggingWaypoint = -1;
             const QPointF sp = event->scenePos();
-            int hit = waypointAt(sp, 12.0);
-            if (hit >= 0) {
-                m_draggingWaypoint = hit;
-            } else {
-                // Insert a new bendpoint on the clicked segment once the user actually drags
+            m_pressY = sp.y();
+            if (const int hit = waypointAt(sp, 12.0); hit >= 0) {
+                m_draggingWaypoint = hit; // an existing bendpoint moves with a plain drag
+            } else if (event->modifiers() & Qt::ControlModifier) {
+                // Ctrl+click on a segment starts a new bendpoint (kept only if the user drags). A plain
+                // click just selects the line, so selecting or moving near it never bends it by accident.
                 const int seg = segmentAt(sp);
                 m_waypoints.insert(m_waypoints.begin() + std::clamp(seg, 0, static_cast<int>(m_waypoints.size())), sp);
                 m_draggingWaypoint = std::clamp(seg, 0, static_cast<int>(m_waypoints.size()) - 1);
+                // Ctrl would toggle the selection off in QGraphicsItem: keep the line selected instead
+                setSelected(true);
+                event->accept();
+                return;
             }
-            m_pressY = sp.y();
         }
     }
     QGraphicsObject::mousePressEvent(event);

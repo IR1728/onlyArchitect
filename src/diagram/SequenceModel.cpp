@@ -1,4 +1,5 @@
 #include "ea/diagram/SequenceModel.hpp"
+#include "ea/diagram/SymbolGeometry.hpp"
 #include <algorithm>
 #include <unordered_map>
 
@@ -89,6 +90,9 @@ SymbolSize default_symbol_size(ObjectType element, DiagramType diagram) {
     if (interaction && is_lifeline_kind(element)) return {110, 420};
     if (element == ObjectType::InteractionFragment) return {320, 160};
     if (element == ObjectType::InteractionOccurrence) return {260, 60};
+    if (element == ObjectType::ForkNode || element == ObjectType::JoinNode) {
+        return {symbols::SyncBarDefaultLength, symbols::SyncBarDefaultBox}; // a bar, not a 170x100 block
+    }
     return {170, 100};
 }
 

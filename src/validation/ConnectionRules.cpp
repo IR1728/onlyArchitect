@@ -298,4 +298,62 @@ RuleVerdict check_multiplicity(const std::string& multiplicity) {
     return RuleVerdict::ok(); // numeric, "*" upper, or expressions such as "n" / "[Max]"
 }
 
+namespace {
+
+constexpr MultiplicityPreset kPresets[] = {
+    {"1", "exactamente uno (obligatorio)"},
+    {"0..1", "opcional: cero o uno"},
+    {"0..*", "cero o más"},
+    {"1..*", "uno o más (al menos uno)"},
+    {"*", "muchos (igual que 0..*)"},
+};
+
+struct Bounds {
+    std::string_view lower, upper; // upper is "*" when unbounded
+};
+
+// Splits a multiplicity already accepted by check_multiplicity ("*" alone means 0..*)
+Bounds bounds_of(std::string_view text) {
+    if (text == "*") return {"0", "*"};
+    const auto dots = text.find("..");
+    if (dots == std::string_view::npos) return {text, text};
+    return {trim(text.substr(0, dots)), trim(text.substr(dots + 2))};
+}
+
+} // namespace
+
+std::span<const MultiplicityPreset> multiplicity_presets() { return kPresets; }
+
+std::string describe_multiplicity(const std::string& multiplicity) {
+    const std::string_view text = trim(multiplicity);
+    if (text.empty()) return "sin especificar (UML lo lee como 1)";
+    if (!check_multiplicity(multiplicity)) return {};
+    for (const auto& preset : kPresets) {
+        if (preset.value == text) return std::string(preset.meaning);
+    }
+    const auto [lo, up] = bounds_of(text);
+    long lower = 0, upper = 0;
+    if (!parse_bound(lo, lower) || (up != "*" && !parse_bound(up, upper))) return "límite definido por una expresión";
+    if (up == "*") return "al menos " + std::string(lo);
+    if (lower == upper) return "exactamente " + std::string(lo);
+    return "entre " + std::string(lo) + " y " + std::string(up);
+}
+
+bool has_end_multiplicity(ConnectorType type) {
+    return type == ConnectorType::Association || type == ConnectorType::Aggregation ||
+           type == ConnectorType::Composition;
+}
+
+RuleVerdict check_composite_end(const std::string& multiplicity) {
+    const std::string_view text = trim(multiplicity);
+    if (text.empty() || !check_multiplicity(multiplicity)) return RuleVerdict::ok(); // unset, or already reported
+    const auto up = bounds_of(text).upper;
+    long upper = 0;
+    if (up == "*" || (parse_bound(up, upper) && upper > 1)) {
+        return RuleVerdict::violation("En una composición el todo (extremo del rombo relleno) debe ser 1 o 0..1: "
+                                      "una parte pertenece a un solo compuesto a la vez.");
+    }
+    return RuleVerdict::ok();
+}
+
 } // namespace ea::validation

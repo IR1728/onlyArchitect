@@ -38,6 +38,10 @@ public:
     // Every edit made through this view is recorded here (Ctrl+Z / Ctrl+Y)
     QUndoStack* undoStack() const { return m_undoStack; }
 
+    // Sets (Fill / Line) or clears (Reset) the colors of these symbols as one undoable step.
+    // Returns false when nothing changed.
+    bool setSymbolColor(const std::vector<int>& elementIds, SymbolColorPart part, const QColor& color = QColor());
+
     void reloadDiagram();
     // In-place reload after a remote sync update: keeps zoom, scrollbars, selection and live cursors
     void refreshDiagram(std::shared_ptr<ea::Diagram> diagram);
@@ -147,6 +151,7 @@ protected:
 
 private slots:
     void onRemoveElementRequested(int elementId);
+    void onColorChangeRequested(int elementId, SymbolColorPart part); // asks for the color, then setSymbolColor
     void onRemoveConnectorRequested(int connectorId);
     void onAddAttributeRequested(int elementId);
     void onAddOperationRequested(int elementId);

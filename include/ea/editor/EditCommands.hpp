@@ -183,6 +183,27 @@ private:
     std::unordered_map<int, size_t> m_indexByElement; // built once: one pass over the diagram per apply
 };
 
+struct SymbolStyleChange {
+    int elementId;
+    std::string before, after; // the symbol's whole ObjectStyle (colors among other keys)
+};
+
+// Changes the fill / outline colors of symbols on the diagram as a single step
+class ChangeSymbolStyleCommand : public Command {
+public:
+    ChangeSymbolStyleCommand(EditContext ctx, std::vector<SymbolStyleChange> changes, std::string description);
+    void execute() override;
+    void undo() override;
+    std::string description() const override { return m_description; }
+
+private:
+    void apply(bool after);
+
+    EditContext m_ctx;
+    std::vector<SymbolStyleChange> m_changes;
+    std::string m_description;
+};
+
 struct LinkRouteChange {
     int connectorId;
     std::string beforePath, beforeGeometry;

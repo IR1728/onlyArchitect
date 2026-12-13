@@ -127,6 +127,28 @@ int main(int argc, char* argv[]) {
     }
     std::cout << "  ✓ Multiplicity syntax (bounds, order, expressions)\n";
 
+    // 2b. Multiplicity options offered by the editor: every preset is valid and explained
+    for (const auto& preset : validation::multiplicity_presets()) {
+        const std::string value(preset.value);
+        assert(check_multiplicity(value));
+        assert(validation::describe_multiplicity(value) == preset.meaning);
+    }
+    assert(validation::describe_multiplicity("") == "sin especificar (UML lo lee como 1)");
+    assert(validation::describe_multiplicity("2..5") == "entre 2 y 5");
+    assert(validation::describe_multiplicity("3") == "exactamente 3");
+    assert(validation::describe_multiplicity("2..*") == "al menos 2");
+    assert(validation::describe_multiplicity("0..n") == "límite definido por una expresión");
+    assert(validation::describe_multiplicity("5..2").empty() && "invalid: nothing to explain");
+    assert(validation::has_end_multiplicity(CT::Association));
+    assert(validation::has_end_multiplicity(CT::Aggregation));
+    assert(validation::has_end_multiplicity(CT::Composition));
+    assert(!validation::has_end_multiplicity(CT::Generalization));
+    assert(!validation::has_end_multiplicity(CT::Realization));
+    assert(!validation::has_end_multiplicity(CT::Dependency));
+    for (const char* whole : {"", "1", "0..1", "1..1"}) assert(validation::check_composite_end(whole) && whole);
+    for (const char* many : {"*", "0..*", "1..*", "2", "0..3"}) assert(!validation::check_composite_end(many) && many);
+    std::cout << "  ✓ Multiplicity presets, descriptions, association-only ends, composite end ≤ 1\n";
+
     // 3. Through the editor engine: a rule violation creates nothing; a generalization cycle is refused
     fs::path db = fs::temp_directory_path() / "onlyarchitect_test_validation.qea";
     fs::remove(db);
@@ -212,6 +234,14 @@ int main(int argc, char* argv[]) {
         badMult.SetSupplierID(cls);
         badMult.SetSupplierMultiplicity("5..2");
         repo.AddConnector(badMult);
+
+        Connector sharedPart; // the whole (client, filled diamond) may not be "many"
+        sharedPart.SetType(CT::Composition);
+        sharedPart.SetClientID(a);
+        sharedPart.SetSupplierID(cls);
+        sharedPart.SetClientMultiplicity("*");
+        sharedPart.SetSupplierMultiplicity("1..*");
+        repo.AddConnector(sharedPart);
     }
     auto report = validation::validate_model(repo.GetModels());
     std::map<std::string, int> byRule;
@@ -220,11 +250,13 @@ int main(int argc, char* argv[]) {
     assert(byRule["relationship-rule"] == 1);
     assert(byRule["generalization-cycle"] >= 1);
     assert(byRule["multiplicity"] == 1);
-    const size_t warnings = byRule["missing-name"] + byRule["unresolved-end"] + byRule["unique-name"];
+    assert(byRule["composite-multiplicity"] == 1);
+    const size_t warnings =
+        byRule["missing-name"] + byRule["unresolved-end"] + byRule["unique-name"] + byRule["composite-multiplicity"];
     assert(report.count(validation::Severity::Warning) == warnings);
     assert(report.count(validation::Severity::Error) == report.issues.size() - warnings);
     assert(report.issues.front().severity == validation::Severity::Error && "errors are listed first");
-    std::cout << "  ✓ validate_model: duplicate names, illegal relationship, cycle, bad multiplicity\n";
+    std::cout << "  ✓ validate_model: duplicate names, illegal relationship, cycle, bad multiplicity, shared composite part\n";
     repo.CloseFile();
     fs::remove(db);
 

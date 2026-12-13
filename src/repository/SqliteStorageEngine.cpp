@@ -1155,7 +1155,7 @@ bool SqliteStorageEngine::SaveDiagramObject(int diagramId, const DiagramObject& 
     sqlite::Statement stmt;
     if (count > 0) {
         const char* update_sql = "UPDATE t_diagramobjects SET "
-                                 "RectLeft = ?, RectTop = ?, RectRight = ?, RectBottom = ?, Sequence = ? "
+                                 "RectLeft = ?, RectTop = ?, RectRight = ?, RectBottom = ?, Sequence = ?, ObjectStyle = ? "
                                  "WHERE Diagram_ID = ? AND Object_ID = ?;";
         stmt = sqlite::Statement(m_db.get(), update_sql);
         if (!stmt) return false;
@@ -1164,14 +1164,15 @@ bool SqliteStorageEngine::SaveDiagramObject(int diagramId, const DiagramObject& 
         sqlite3_bind_int(stmt, 3, obj.GetRight());
         sqlite3_bind_int(stmt, 4, obj.GetBottom());
         sqlite3_bind_int(stmt, 5, obj.GetSequence());
-        sqlite3_bind_int(stmt, 6, diagramId);
-        sqlite3_bind_int(stmt, 7, obj.GetElementID());
+        sqlite3_bind_text(stmt, 6, obj.GetStyle().c_str(), -1, SQLITE_STATIC); // colors (BCol/LCol) and EA's keys
+        sqlite3_bind_int(stmt, 7, diagramId);
+        sqlite3_bind_int(stmt, 8, obj.GetElementID());
     } else {
         const int instId = obj.GetInstanceID() > 0
             ? obj.GetInstanceID()
             : next_table_id(m_db.get(), "t_diagramobjects", "Instance_ID");
-        const char* insert_sql = "INSERT INTO t_diagramobjects (Instance_ID, Diagram_ID, Object_ID, RectLeft, RectTop, RectRight, RectBottom, Sequence) "
-                                 "VALUES (?, ?, ?, ?, ?, ?, ?, ?);";
+        const char* insert_sql = "INSERT INTO t_diagramobjects (Instance_ID, Diagram_ID, Object_ID, RectLeft, RectTop, RectRight, RectBottom, Sequence, ObjectStyle) "
+                                 "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);";
         stmt = sqlite::Statement(m_db.get(), insert_sql);
         if (!stmt) { log_sql_err(m_db.get(), "SaveDiagramObject(INSERT prepare)"); return false; }
         sqlite3_bind_int(stmt, 1, instId);
@@ -1182,6 +1183,7 @@ bool SqliteStorageEngine::SaveDiagramObject(int diagramId, const DiagramObject& 
         sqlite3_bind_int(stmt, 6, obj.GetRight());
         sqlite3_bind_int(stmt, 7, obj.GetBottom());
         sqlite3_bind_int(stmt, 8, obj.GetSequence());
+        sqlite3_bind_text(stmt, 9, obj.GetStyle().c_str(), -1, SQLITE_STATIC);
     }
 
     bool ok = (sqlite3_step(stmt) == SQLITE_DONE);
