@@ -202,6 +202,31 @@ int main(int argc, char* argv[]) {
     assert(!view->placeElement(loose, QPointF(800, 300)) && !refused.isEmpty() && view->undoStack()->count() == steps);
     std::cout << "  ✓ Explorer → canvas: placed where dropped with its relationships; undo; no duplicates\n";
 
+    // 5b. Bendpoints: a plain drag on a line never bends it; Ctrl+drag adds a bendpoint (undoable)
+    {
+        DiagramConnectorItem* line = nullptr;
+        for (auto* i : view->scene()->items()) {
+            if (auto* c = dynamic_cast<DiagramConnectorItem*>(i)) line = c;
+        }
+        assert(line && line->getDiagramLink());
+        line->getDiagramLink()->SetPath("");
+        line->updatePosition();
+        // straight line between the two symbols: the midpoint of their centres lies on it
+        const QPointF on = (view->elementItem(loose)->sceneBoundingRect().center() +
+                            view->elementItem(linked)->sceneBoundingRect().center()) / 2;
+        assert(view->scene()->itemAt(on, QTransform()) == line);
+        drag(*view, on, on + QPointF(0, 80));
+        assert(line->getDiagramLink()->GetPath().empty() && "plain drag: no bendpoint");
+        const int before = view->undoStack()->count();
+        drag(*view, on, on + QPointF(0, 80), Qt::ControlModifier);
+        assert(!line->getDiagramLink()->GetPath().empty() && "Ctrl+drag adds a bendpoint");
+        assert(line->isSelected() && "Ctrl does not toggle the line's selection off");
+        assert(view->undoStack()->count() == before + 1);
+        view->undoStack()->undo();
+        assert(line->getDiagramLink()->GetPath().empty());
+    }
+    std::cout << "  ✓ Bendpoints: plain drag leaves the line straight, Ctrl+drag bends it, undo\n";
+
     // 6. Activity container detection, ExceptionHandler/InterruptFlow types, and initial zoom floor
     assert(ea::object_type_from_string("ExceptionHandler") == ea::ObjectType::ExceptionHandler);
     assert(ea::to_string(ea::ObjectType::ExceptionHandler) == "ExceptionHandler");
