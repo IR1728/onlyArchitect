@@ -242,6 +242,7 @@ set(ONLYARCHITECT_GUI_CORE_SOURCES
     gui/MultiplicityCombo.cpp
     gui/ProjectExport.cpp
     gui/ProjectExportDialog.cpp
+    gui/TikzPaintDevice.cpp
     gui/EapToQeaTransferDialog.hpp
     gui/EapToQeaTransferDialog.cpp
     gui/SqlConsoleWidget.hpp

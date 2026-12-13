@@ -17,6 +17,8 @@
 #include <iostream>
 #include "ea/repository/Repository.hpp"
 #include "gui/DiagramConnectorItem.hpp"
+#include <QStandardPaths>
+#include <QProcess>
 #include <fstream>
 #include "gui/ProjectExport.hpp"
 #include "ea/diagram/DiagramRenderer.hpp"
@@ -311,6 +313,14 @@ int main(int argc, char* argv[]) {
         for (size_t at = tex.find("\\begin{tikzpicture}"); at != std::string::npos; at = tex.find("\\begin{tikzpicture}", at + 1)) ++pics;
         assert(pics == 3 && tex.find("\\documentclass") == tex.rfind("\\documentclass") && "one document");
         assert(tex.find("Cobro \\& envío") != std::string::npos);
+        assert(tex.find("\\begin{tikzpicture}[x=1pt,y=1pt]") != std::string::npos && "drawn by the canvas");
+        if (const QString latex = QStandardPaths::findExecutable("pdflatex"); !latex.isEmpty()) {
+            QProcess run; // the document must compile as written, within pdflatex's default memory
+            run.setWorkingDirectory(QString::fromStdString(dir.string()));
+            run.start(latex, {"-jobname=latex", "-interaction=nonstopmode", "-halt-on-error", "p.tex"});
+            assert(run.waitForFinished(180000) && run.exitCode() == 0 && "the LaTeX export compiles");
+            assert(fs::exists(dir / "latex.pdf"));
+        }
         const std::string puml = run(pe::Format::PlantUml, "p.puml");
         size_t blocks = 0;
         for (size_t at = puml.find("@startuml"); at != std::string::npos; at = puml.find("@startuml", at + 1)) ++blocks;

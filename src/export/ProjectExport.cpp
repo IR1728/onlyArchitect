@@ -112,9 +112,9 @@ std::string_view extension(Format format) {
 
 std::string_view label(Format format) {
     switch (format) {
-        case Format::Pdf: return "PDF (una página por diagrama)";
+        case Format::Pdf: return "PDF (una página por diagrama, a tamaño real)";
         case Format::Html: return "HTML (página con índice, diagramas en SVG)";
-        case Format::TikZ: return "LaTeX / TikZ (una sección por diagrama)";
+        case Format::TikZ: return "LaTeX / TikZ (igual que el lienzo, una sección por diagrama)";
         case Format::PlantUml: return "PlantUML (un bloque @startuml por diagrama)";
         case Format::Mermaid: return "Markdown con Mermaid";
     }

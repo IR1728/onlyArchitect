@@ -1404,7 +1404,7 @@ void DiagramRenderer::RenderSVGConnector(std::ostringstream& svg, const DiagramL
     }
 }
 
-std::string DiagramRenderer::RenderToTikZ(const Diagram& diagram, Repository& repo, bool standalone) {
+std::string DiagramRenderer::RenderToTikZ(const Diagram& diagram, Repository& repo) {
     const TokenScope theme(m_theme);
     std::vector<std::shared_ptr<DiagramObject>> objects;
     for (size_t i = 0; i < diagram.GetDiagramObjects().size(); ++i) {
@@ -1442,7 +1442,7 @@ std::string DiagramRenderer::RenderToTikZ(const Diagram& diagram, Repository& re
         if (link && !link->IsHidden()) tikz_connector(doc, *link, repo, coords);
     }
 
-    return doc.Render(standalone ? ea::tikz::Output::Standalone : ea::tikz::Output::Fragment);
+    return doc.Render(ea::tikz::Output::Standalone);
 }
 
 bool DiagramRenderer::RenderToTikZFile(const Diagram& diagram, Repository& repo, const std::string& output_path) {

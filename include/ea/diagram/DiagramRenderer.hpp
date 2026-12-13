@@ -29,8 +29,7 @@ public:
     bool RenderToPNGFile(const Diagram& diagram, Repository& repo, const std::string& output_path);
 
     // Renders the diagram as a standalone LaTeX/TikZ document (requires pdflatex or lualatex with tikz)
-    // standalone: a full LaTeX document; otherwise only the tikzpicture, to place in a larger document
-    std::string RenderToTikZ(const Diagram& diagram, Repository& repo, bool standalone = true);
+    std::string RenderToTikZ(const Diagram& diagram, Repository& repo);
     bool RenderToTikZFile(const Diagram& diagram, Repository& repo, const std::string& output_path);
 
 private:

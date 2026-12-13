@@ -9,6 +9,7 @@ class QLabel;
 #include <QGraphicsView>
 class QPainter;
 class QIODevice;
+namespace ea::gui { struct TikzGlyphTable; }
 #include <QHash>
 #include <QTimer>
 #include <QUndoStack>
@@ -112,6 +113,9 @@ public:
     QByteArray svgMarkup();             // the SVG export, in memory (project export to HTML)
     QSizeF exportSize() const;          // size of what paintExport draws, in scene units
     void paintExport(QPainter& painter); // the diagram as exported, at (0,0); used for PDF pages
+    // the diagram as exported, as one tikzpicture (exactly what paintExport draws); glyph macros are
+    // shared through `glyphs` by the pictures of one document
+    std::string tikzPicture(ea::gui::TikzGlyphTable& glyphs);
     // Writes the diagram as a LaTeX/TikZ document; false if the file cannot be written
     bool exportToTikz(const QString& filePath);
     bool exportToMermaid(const QString& filePath);
