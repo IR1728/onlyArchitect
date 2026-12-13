@@ -85,6 +85,7 @@ set(ONLYARCHITECT_SOURCES
     src/diagram/DiagramLayout.cpp
     src/diagram/LayeredLayout.cpp
     src/diagram/UmlDiagramKinds.cpp
+    src/diagram/ObjectStyle.cpp
     src/diagram/DiagramPalette.cpp
     src/diagram/SequenceModel.cpp
     src/xml/Xml.cpp

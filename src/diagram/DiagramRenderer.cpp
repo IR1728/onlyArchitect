@@ -1,5 +1,6 @@
 #include "ea/diagram/DiagramRenderer.hpp"
 #include "ea/diagram/SymbolGeometry.hpp"
+#include "ea/diagram/ObjectStyle.hpp"
 #include "ea/diagram/CoordinateSystem.hpp"
 #include "ea/diagram/SequenceModel.hpp"
 #include "ea/core/Utils.hpp"
@@ -88,8 +89,8 @@ constexpr double TextBaseline = 14.0;   // baseline inside a 20 px line (12 px m
 } // namespace m3
 
 struct NodeStyle {
-    const char* body;
-    const char* accent;
+    std::string body;   // "#rrggbb"
+    std::string accent;
 };
 
 // Light: the canvas' pastel family colors (plan §3), same as gui/UmlSymbolPainter
@@ -124,6 +125,30 @@ NodeStyle node_style(ObjectType type) {
         case ObjectType::Actor: return {tok().SurfaceContainer, tok().Success};
         default: return {tok().SurfaceContainer, tok().Outline};
     }
+}
+
+// With the symbol's own colors on this diagram (right click → relleno / contorno; EA's BCol / LCol)
+NodeStyle node_style(ObjectType type, const DiagramObject& obj) {
+    NodeStyle st = node_style(type);
+    const auto colors = ea::style::symbol_colors(obj.GetStyle());
+    if (colors.fill) st.body = ea::style::to_hex(*colors.fill);
+    if (colors.line) st.accent = ea::style::to_hex(*colors.line);
+    return st;
+}
+
+// Fill / outline / text of a symbol drawn with fixed theme colors (action, decision, nodes, bars)
+struct ShapeColors {
+    std::string fill, line, ink;
+};
+ShapeColors shape_colors(const DiagramObject& obj, const char* fill, const char* line, const char* ink) {
+    const auto colors = ea::style::symbol_colors(obj.GetStyle());
+    ShapeColors out{fill, line, ink};
+    if (colors.fill) {
+        out.fill = ea::style::to_hex(*colors.fill);
+        out.ink = ea::style::to_hex(ea::style::is_dark(*colors.fill) ? ea::style::kLightText : ea::style::kDarkText);
+    }
+    if (colors.line) out.line = ea::style::to_hex(*colors.line);
+    return out;
 }
 
 char visibility_char(Scope scope) {
@@ -724,7 +749,7 @@ void tikz_object(tikz::Document& doc, const DiagramObject& dobj, Repository& rep
     const ObjectType type = elem ? elem->GetType() : ObjectType::Class;
     std::string stereotype = elem ? elem->GetStereotype() : "";
     if (type == ObjectType::Interface && stereotype.empty()) stereotype = "interface";
-    const NodeStyle style = node_style(type);
+    const NodeStyle style = node_style(type, dobj);
 
     const tikz::Point center{r.x + r.width / 2.0, r.y + r.height / 2.0};
     const tikz::Point corner{r.x, r.y};
@@ -763,7 +788,7 @@ void tikz_object(tikz::Document& doc, const DiagramObject& dobj, Repository& rep
     }
 
     if (type == ObjectType::UseCase) {
-        doc.Ellipse(center, r.width / 2.0, r.height / 2.0, tikz_shape(style.body, style.accent));
+        doc.Ellipse(center, r.width / 2.0, r.height / 2.0, tikz_shape(style.body.c_str(), style.accent.c_str()));
         doc.Text(center, name, tikz_hex(tok().OnSurface), {}, tikz::Anchor::Center);
         return;
     }
@@ -778,10 +803,12 @@ void tikz_object(tikz::Document& doc, const DiagramObject& dobj, Repository& rep
     if (type == ObjectType::InitialNode || type == ObjectType::FinalState) {
         const double radius = std::min(r.width, r.height) / 2.0;
         if (type == ObjectType::InitialNode) {
-            doc.Ellipse(center, radius, radius, tikz_shape(tok().OnSurface, tok().Primary, 1.5));
+            const auto c = shape_colors(dobj, tok().OnSurface, tok().Primary, tok().OnSurface);
+            doc.Ellipse(center, radius, radius, tikz_shape(c.fill.c_str(), c.line.c_str(), 1.5));
         } else {
-            doc.Ellipse(center, radius, radius, tikz_shape(tok().SurfaceLowest, tok().OnSurface, 1.8));
-            doc.Ellipse(center, radius * 0.6, radius * 0.6, tikz_shape(tok().OnSurface, tok().OnSurface));
+            const auto c = shape_colors(dobj, tok().SurfaceLowest, tok().OnSurface, tok().OnSurface);
+            doc.Ellipse(center, radius, radius, tikz_shape(c.fill.c_str(), c.line.c_str(), 1.8));
+            doc.Ellipse(center, radius * 0.6, radius * 0.6, tikz_shape(c.line.c_str(), c.line.c_str()));
         }
         if (!name.empty()) {
             doc.Text({center.x, r.y + r.height + 4.0}, name, tikz_hex(tok().OnSurface), {}, tikz::Anchor::North);
@@ -791,26 +818,30 @@ void tikz_object(tikz::Document& doc, const DiagramObject& dobj, Repository& rep
 
     if (type == ObjectType::ForkNode || type == ObjectType::JoinNode) {
         const auto bar = symbols::sync_bar({r.x, r.y, r.width, r.height});
+        const auto c = shape_colors(dobj, tok().OnSurface, tok().OnSurface, tok().OnSurface);
+        const std::string& one = ea::style::symbol_colors(dobj.GetStyle()).fill ? c.fill : c.line; // a bar has one color
         doc.RoundedRectangle({bar.x, bar.y}, bar.width, bar.height, symbols::SyncBarCornerRadius,
-                             tikz_shape(tok().OnSurface, tok().OnSurface, 0.1));
+                             tikz_shape(one.c_str(), one.c_str(), 0.1));
         return;
     }
 
     if (type == ObjectType::Decision || type == ObjectType::MergeNode) {
+        const auto c = shape_colors(dobj, tok().SurfaceContainer, tok().Warning, tok().OnSurface);
         doc.Polyline({{center.x, r.y}, {r.x + r.width, center.y}, {center.x, r.y + r.height}, {r.x, center.y}},
-                     tikz_shape(tok().SurfaceContainer, tok().Warning, 1.5), true);
+                     tikz_shape(c.fill.c_str(), c.line.c_str(), 1.5), true);
         return;
     }
 
     if (type == ObjectType::Action) {
         const double radius = std::min(16.0, std::min(r.width, r.height) * 0.35);
-        doc.RoundedRectangle(corner, r.width, r.height, radius, tikz_shape(tok().SurfaceContainer, tok().Primary, 1.3));
-        doc.Text(center, name, tikz_hex(tok().OnSurface), {}, tikz::Anchor::Center);
+        const auto c = shape_colors(dobj, tok().SurfaceContainer, tok().Primary, tok().OnSurface);
+        doc.RoundedRectangle(corner, r.width, r.height, radius, tikz_shape(c.fill.c_str(), c.line.c_str(), 1.3));
+        doc.Text(center, name, tikz_hex(c.ink.c_str()), {}, tikz::Anchor::Center);
         return;
     }
 
     // UML card (class, interface, package, component, ...)
-    doc.RoundedRectangle(corner, r.width, r.height, m3::CornerRadius, tikz_shape(style.body, style.accent));
+    doc.RoundedRectangle(corner, r.width, r.height, m3::CornerRadius, tikz_shape(style.body.c_str(), style.accent.c_str()));
 
     const double headerH = stereotype.empty() ? m3::HeaderH : m3::HeaderStereoH;
     doc.Line({r.x, r.y + headerH}, {r.x + r.width, r.y + headerH}, tikz_line(tok().Secondary, 1.2));
@@ -818,7 +849,7 @@ void tikz_object(tikz::Document& doc, const DiagramObject& dobj, Repository& rep
     double top = r.y + (stereotype.empty() ? 9.0 : 3.0);
     if (!stereotype.empty()) {
         doc.Text({center.x, top}, "<<" + stereotype + ">>",
-                 tikz_hex(type == ObjectType::Class ? tok().Primary : style.accent), {}, tikz::Anchor::North);
+                 tikz_hex(type == ObjectType::Class ? tok().Primary : style.accent.c_str()), {}, tikz::Anchor::North);
         top += 18.0;
     }
     doc.Text({center.x, top}, name, tikz_hex(tok().OnSurface), tikz::TextFormat{true, false, false, false},
@@ -1059,13 +1090,13 @@ void DiagramRenderer::RenderSVGObject(std::ostringstream& svg, const DiagramObje
     ObjectType type = elem ? elem->GetType() : ObjectType::Class;
     std::string stereotype = elem ? elem->GetStereotype() : "";
     if (type == ObjectType::Interface && stereotype.empty()) stereotype = "interface";
-    const NodeStyle style = node_style(type);
+    const NodeStyle style = node_style(type, dobj);
 
     if (type == ObjectType::UseCase) {
         double cx = r.x + r.width / 2.0;
         double cy = r.y + r.height / 2.0;
         svg << "<ellipse cx=\"" << cx << "\" cy=\"" << cy << "\" rx=\"" << (r.width / 2.0) << "\" ry=\"" << (r.height / 2.0) << "\" "
-            << "fill=\"" << style.body << "\" stroke=\"" << style.accent << "\" stroke-width=\"1\" filter=\"url(#drop-shadow)\" />\n";
+            << "fill=\"" << style.body.c_str() << "\" stroke=\"" << style.accent.c_str() << "\" stroke-width=\"1\" filter=\"url(#drop-shadow)\" />\n";
         svg << "<text x=\"" << cx << "\" y=\"" << (cy + 5) << "\" font-family=\"" << SansFamily << "\" font-size=\"13\" font-weight=\"500\" "
             << "text-anchor=\"middle\" fill=\"" << tok().OnSurface << "\">" << utils::escape_xml(name) << "</text>\n";
         return;
@@ -1079,12 +1110,12 @@ void DiagramRenderer::RenderSVGObject(std::ostringstream& svg, const DiagramObje
             << (r.x + r.width) << " " << (r.y + Fold) << ", "
             << (r.x + r.width) << " " << (r.y + r.height) << ", "
             << r.x << " " << (r.y + r.height) << "\" "
-            << "fill=\"" << style.body << "\" stroke=\"" << style.accent << "\" stroke-width=\"1\" filter=\"url(#drop-shadow)\" />\n";
+            << "fill=\"" << style.body.c_str() << "\" stroke=\"" << style.accent.c_str() << "\" stroke-width=\"1\" filter=\"url(#drop-shadow)\" />\n";
         svg << "<polygon points=\""
             << (r.x + r.width - Fold) << " " << r.y << ", "
             << (r.x + r.width - Fold) << " " << (r.y + Fold) << ", "
             << (r.x + r.width) << " " << (r.y + Fold) << "\" "
-            << "fill=\"" << tok().SurfaceHigh << "\" stroke=\"" << style.accent << "\" stroke-width=\"1\" />\n";
+            << "fill=\"" << tok().SurfaceHigh << "\" stroke=\"" << style.accent.c_str() << "\" stroke-width=\"1\" />\n";
 
         svg_note_text(svg, r, elem ? elem->GetNotes() : name, Fold);
         return;
@@ -1114,13 +1145,15 @@ void DiagramRenderer::RenderSVGObject(std::ostringstream& svg, const DiagramObje
         const double d = std::min(r.width, r.height);
         const double cx = r.x + r.width / 2.0, cy = r.y + r.height / 2.0;
         if (type == ObjectType::InitialNode) {
+            const auto c = shape_colors(dobj, tok().OnSurface, tok().Primary, tok().OnSurface);
             svg << "<circle cx=\"" << cx << "\" cy=\"" << cy << "\" r=\"" << (d / 2.0)
-                << "\" fill=\"" << tok().OnSurface << "\" stroke=\"" << tok().Primary << "\" stroke-width=\"1.5\" />\n";
+                << "\" fill=\"" << c.fill << "\" stroke=\"" << c.line << "\" stroke-width=\"1.5\" />\n";
         } else {
+            const auto c = shape_colors(dobj, tok().SurfaceLowest, tok().OnSurface, tok().OnSurface);
             svg << "<circle cx=\"" << cx << "\" cy=\"" << cy << "\" r=\"" << (d / 2.0)
-                << "\" fill=\"" << tok().SurfaceLowest << "\" stroke=\"" << tok().OnSurface << "\" stroke-width=\"1.8\" />\n"
+                << "\" fill=\"" << c.fill << "\" stroke=\"" << c.line << "\" stroke-width=\"1.8\" />\n"
                 << "<circle cx=\"" << cx << "\" cy=\"" << cy << "\" r=\"" << (d * 0.3)
-                << "\" fill=\"" << tok().OnSurface << "\" />\n";
+                << "\" fill=\"" << c.line << "\" />\n";
         }
         if (!name.empty()) {
             svg << "<text x=\"" << cx << "\" y=\"" << (r.y + r.height + 14.0) << "\" font-family=\"" << SansFamily
@@ -1132,26 +1165,30 @@ void DiagramRenderer::RenderSVGObject(std::ostringstream& svg, const DiagramObje
 
     if (type == ObjectType::ForkNode || type == ObjectType::JoinNode) {
         const auto bar = symbols::sync_bar({r.x, r.y, r.width, r.height});
+        const auto c = shape_colors(dobj, tok().OnSurface, tok().OnSurface, tok().OnSurface);
+        const std::string& one = ea::style::symbol_colors(dobj.GetStyle()).fill ? c.fill : c.line; // a bar has one color
         svg << "<rect x=\"" << bar.x << "\" y=\"" << bar.y << "\" width=\"" << bar.width << "\" height=\"" << bar.height
             << "\" rx=\"" << symbols::SyncBarCornerRadius << "\" ry=\"" << symbols::SyncBarCornerRadius
-            << "\" fill=\"" << tok().OnSurface << "\" />\n";
+            << "\" fill=\"" << one << "\" />\n";
         return;
     }
 
     if (type == ObjectType::Decision || type == ObjectType::MergeNode) {
         const double cx = r.x + r.width / 2.0, cy = r.y + r.height / 2.0;
+        const auto c = shape_colors(dobj, tok().SurfaceContainer, tok().Warning, tok().OnSurface);
         svg << "<polygon points=\"" << cx << "," << r.y << " " << (r.x + r.width) << "," << cy << " "
             << cx << "," << (r.y + r.height) << " " << r.x << "," << cy << "\" fill=\""
-            << tok().SurfaceContainer << "\" stroke=\"" << tok().Warning << "\" stroke-width=\"1.5\" />\n";
+            << c.fill << "\" stroke=\"" << c.line << "\" stroke-width=\"1.5\" />\n";
         return;
     }
 
     if (type == ObjectType::Action || type == ObjectType::Activity || type == ObjectType::ExceptionHandler) {
         const double rad = std::min(16.0, std::min(r.width, r.height) * 0.35);
-        const char* stroke = (type == ObjectType::ExceptionHandler) ? tok().Warning : tok().Primary;
+        const auto c = shape_colors(dobj, tok().SurfaceContainer,
+                                    (type == ObjectType::ExceptionHandler) ? tok().Warning : tok().Primary, tok().OnSurface);
         svg << "<rect x=\"" << r.x << "\" y=\"" << r.y << "\" width=\"" << r.width << "\" height=\"" << r.height
-            << "\" rx=\"" << rad << "\" ry=\"" << rad << "\" fill=\"" << tok().SurfaceContainer
-            << "\" stroke=\"" << stroke << "\" stroke-width=\"1.3\" />\n";
+            << "\" rx=\"" << rad << "\" ry=\"" << rad << "\" fill=\"" << c.fill
+            << "\" stroke=\"" << c.line << "\" stroke-width=\"1.3\" />\n";
         const auto max_chars = static_cast<size_t>(std::max(1.0, (r.width - 12.0) / (10.0 * SansAdvanceEm)));
         const auto max_lines = static_cast<size_t>(std::max(1.0, (r.height - 8.0) / 13.0));
         const auto lines = wrap_text(name, max_chars, max_lines);
@@ -1160,7 +1197,7 @@ void DiagramRenderer::RenderSVGObject(std::ostringstream& svg, const DiagramObje
         for (const auto& line : lines) {
             svg << "<text x=\"" << (r.x + r.width / 2.0) << "\" y=\"" << y
                 << "\" font-family=\"" << SansFamily << "\" font-size=\"10\" text-anchor=\"middle\" fill=\""
-                << tok().OnSurface << "\">" << utils::escape_xml(line) << "</text>\n";
+                << c.ink << "\">" << utils::escape_xml(line) << "</text>\n";
             y += 13.0;
         }
         return;
@@ -1231,7 +1268,7 @@ void DiagramRenderer::RenderSVGObject(std::ostringstream& svg, const DiagramObje
     svg << "<clipPath id=\"" << clip_id << "\"><rect x=\"" << r.x << "\" y=\"" << r.y << "\" width=\"" << r.width << "\" height=\"" << r.height
         << "\" rx=\"" << m3::CornerRadius << "\" ry=\"" << m3::CornerRadius << "\" /></clipPath>\n";
     svg << "<rect x=\"" << r.x << "\" y=\"" << r.y << "\" width=\"" << r.width << "\" height=\"" << r.height << "\" "
-        << "rx=\"" << m3::CornerRadius << "\" ry=\"" << m3::CornerRadius << "\" fill=\"" << style.body << "\" filter=\"url(#drop-shadow)\" />\n";
+        << "rx=\"" << m3::CornerRadius << "\" ry=\"" << m3::CornerRadius << "\" fill=\"" << style.body.c_str() << "\" filter=\"url(#drop-shadow)\" />\n";
 
     const double header_h = stereotype.empty() ? m3::HeaderH : m3::HeaderStereoH;
     svg << "<rect x=\"" << r.x << "\" y=\"" << r.y << "\" width=\"" << r.width << "\" height=\"" << header_h
@@ -1241,7 +1278,7 @@ void DiagramRenderer::RenderSVGObject(std::ostringstream& svg, const DiagramObje
     double baseline = r.y + (stereotype.empty() ? 23.0 : 17.0);
     if (!stereotype.empty()) {
         svg << "<text x=\"" << cx << "\" y=\"" << baseline << "\" font-family=\"" << SansFamily << "\" font-size=\"11\" font-weight=\"500\" letter-spacing=\"0.5\" "
-            << "text-anchor=\"middle\" fill=\"" << (type == ObjectType::Class ? tok().Primary : style.accent) << "\">&#171;"
+            << "text-anchor=\"middle\" fill=\"" << (type == ObjectType::Class ? tok().Primary : style.accent.c_str()) << "\">&#171;"
             << utils::escape_xml(stereotype) << "&#187;</text>\n";
         baseline += 18.0;
     }
@@ -1276,11 +1313,11 @@ void DiagramRenderer::RenderSVGObject(std::ostringstream& svg, const DiagramObje
         }
     }
 
-    if (type == ObjectType::Component) svg_component_glyph(svg, r, style.accent);
+    if (type == ObjectType::Component) svg_component_glyph(svg, r, style.accent.c_str());
 
     // 1 px M3 outline on top
     svg << "<rect x=\"" << r.x << "\" y=\"" << r.y << "\" width=\"" << r.width << "\" height=\"" << r.height << "\" "
-        << "rx=\"" << m3::CornerRadius << "\" ry=\"" << m3::CornerRadius << "\" fill=\"none\" stroke=\"" << style.accent << "\" stroke-width=\"1\" />\n";
+        << "rx=\"" << m3::CornerRadius << "\" ry=\"" << m3::CornerRadius << "\" fill=\"none\" stroke=\"" << style.accent.c_str() << "\" stroke-width=\"1\" />\n";
 }
 
 void DiagramRenderer::RenderSVGConnector(std::ostringstream& svg, const DiagramLink& dlink, Repository& repo, const CoordinateSystem& coords) {
@@ -1478,7 +1515,7 @@ bool DiagramRenderer::RenderToPNGFile(const Diagram& diagram, Repository& repo, 
         auto elem = repo.GetElementByID(obj->GetElementID());
         std::string name = elem ? elem->GetName() : ("ID:" + std::to_string(obj->GetElementID()));
         const ObjectType otype = elem ? elem->GetType() : ObjectType::Class;
-        const NodeStyle style = node_style(otype);
+        const NodeStyle style = node_style(otype, *obj);
 
         // UML 2.5.1 Combined Fragment / Interaction Use frame
         if (sequence::is_interaction_frame(otype)) {
@@ -1614,12 +1651,13 @@ bool DiagramRenderer::RenderToPNGFile(const Diagram& diagram, Repository& repo, 
             cairo_new_sub_path(cr);
             cairo_arc(cr, cx, cy, d / 2.0, 0, 2 * std::numbers::pi);
             if (otype == ObjectType::InitialNode) {
-                cairo_hex(cr, tok().OnSurface);
+                cairo_hex(cr, shape_colors(*obj, tok().OnSurface, tok().Primary, "").fill.c_str());
                 cairo_fill(cr);
             } else {
-                cairo_hex(cr, tok().SurfaceLowest);
+                const auto c = shape_colors(*obj, tok().SurfaceLowest, tok().OnSurface, "");
+                cairo_hex(cr, c.fill.c_str());
                 cairo_fill_preserve(cr);
-                cairo_hex(cr, tok().OnSurface);
+                cairo_hex(cr, c.line.c_str());
                 cairo_set_line_width(cr, 1.8);
                 cairo_stroke(cr);
                 cairo_new_sub_path(cr);
@@ -1638,7 +1676,8 @@ bool DiagramRenderer::RenderToPNGFile(const Diagram& diagram, Repository& repo, 
             cairo_arc(cr, bar.x + rad, bar.y + bar.height - rad, rad, std::numbers::pi / 2, std::numbers::pi);
             cairo_arc(cr, bar.x + rad, bar.y + rad, rad, std::numbers::pi, 3 * std::numbers::pi / 2);
             cairo_close_path(cr);
-            cairo_hex(cr, tok().OnSurface);
+            const auto c = shape_colors(*obj, tok().OnSurface, tok().OnSurface, "");
+            cairo_hex(cr, (ea::style::symbol_colors(obj->GetStyle()).fill ? c.fill : c.line).c_str()); // one color
             cairo_fill(cr);
             continue;
         }
@@ -1650,9 +1689,10 @@ bool DiagramRenderer::RenderToPNGFile(const Diagram& diagram, Repository& repo, 
             cairo_line_to(cr, cx, r.y + r.height);
             cairo_line_to(cr, r.x, cy);
             cairo_close_path(cr);
-            cairo_hex(cr, tok().SurfaceContainer);
+            const auto c = shape_colors(*obj, tok().SurfaceContainer, tok().Warning, "");
+            cairo_hex(cr, c.fill.c_str());
             cairo_fill_preserve(cr);
-            cairo_hex(cr, tok().Warning);
+            cairo_hex(cr, c.line.c_str());
             cairo_set_line_width(cr, 1.5);
             cairo_stroke(cr);
             continue;
@@ -1671,12 +1711,15 @@ bool DiagramRenderer::RenderToPNGFile(const Diagram& diagram, Repository& repo, 
                 cairo_draw_wrapped_centered(cr, {r.x, r.y + 2.0, r.width, std::min(28.0, r.height * 0.30)},
                                             name, 10.0, tok().OnSurface);
             } else {
-                cairo_hex(cr, tok().SurfaceContainer);
+                const auto c = shape_colors(*obj, tok().SurfaceContainer,
+                                            otype == ObjectType::ExceptionHandler ? tok().Warning : tok().Primary,
+                                            tok().OnSurface);
+                cairo_hex(cr, c.fill.c_str());
                 cairo_fill_preserve(cr);
-                cairo_hex(cr, otype == ObjectType::ExceptionHandler ? tok().Warning : tok().Primary);
+                cairo_hex(cr, c.line.c_str());
                 cairo_set_line_width(cr, 1.3);
                 cairo_stroke(cr);
-                cairo_draw_wrapped_centered(cr, r, name, 11.0, tok().OnSurface);
+                cairo_draw_wrapped_centered(cr, r, name, 11.0, c.ink.c_str());
             }
             continue;
         }
@@ -1758,9 +1801,9 @@ bool DiagramRenderer::RenderToPNGFile(const Diagram& diagram, Repository& repo, 
             cairo_new_sub_path(cr);
             cairo_arc(cr, 0.0, 0.0, 1.0, 0.0, 2.0 * std::numbers::pi);
             cairo_restore(cr);
-            cairo_hex(cr, style.body);
+            cairo_hex(cr, style.body.c_str());
             cairo_fill_preserve(cr);
-            cairo_hex(cr, style.accent);
+            cairo_hex(cr, style.accent.c_str());
             cairo_set_line_width(cr, 1.2);
             cairo_stroke(cr);
             const double mx = r.width * 0.12, my = r.height * 0.10;
@@ -1770,7 +1813,7 @@ bool DiagramRenderer::RenderToPNGFile(const Diagram& diagram, Repository& repo, 
         }
 
         cairo_rounded_rect(cr, r.x, r.y, r.width, r.height, m3::CornerRadius);
-        cairo_hex(cr, style.body);
+        cairo_hex(cr, style.body.c_str());
         cairo_fill_preserve(cr);
         cairo_save(cr);
         cairo_clip(cr);
@@ -1837,7 +1880,7 @@ bool DiagramRenderer::RenderToPNGFile(const Diagram& diagram, Repository& repo, 
         }
 
         cairo_rounded_rect(cr, r.x, r.y, r.width, r.height, m3::CornerRadius);
-        cairo_hex(cr, style.accent);
+        cairo_hex(cr, style.accent.c_str());
         cairo_set_line_width(cr, 1.0);
         cairo_stroke(cr);
     }

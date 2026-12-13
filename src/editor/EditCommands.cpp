@@ -296,6 +296,33 @@ void ChangeGeometryCommand::undo() {
 }
 
 // ============================================================================
+// ChangeSymbolStyleCommand
+// ============================================================================
+
+ChangeSymbolStyleCommand::ChangeSymbolStyleCommand(EditContext ctx, std::vector<SymbolStyleChange> changes,
+                                                   std::string description)
+    : m_ctx(ctx), m_changes(std::move(changes)), m_description(std::move(description)) {}
+
+void ChangeSymbolStyleCommand::apply(bool after) {
+    // Persisted with the diagram on save, like the symbols' geometry
+    std::unordered_map<int, const SymbolStyleChange*> byElement;
+    byElement.reserve(m_changes.size());
+    for (const auto& c : m_changes) byElement.emplace(c.elementId, &c);
+    for (const auto& obj : m_ctx.diagram->GetDiagramObjects()) {
+        if (!obj) continue;
+        const auto it = byElement.find(obj->GetElementID());
+        if (it == byElement.end()) continue;
+        obj->SetStyle(after ? it->second->after : it->second->before);
+        m_ctx.observer.elementChanged(it->first);
+    }
+    m_ctx.observer.modelEdited();
+}
+
+void ChangeSymbolStyleCommand::execute() { apply(true); }
+
+void ChangeSymbolStyleCommand::undo() { apply(false); }
+
+// ============================================================================
 // ChangeLinkRoutesCommand
 // ============================================================================
 

@@ -1,5 +1,6 @@
 #include "UmlSymbolPainter.hpp"
 #include "ea/diagram/SymbolGeometry.hpp"
+#include "ea/diagram/ObjectStyle.hpp"
 #include "DarkTheme.hpp"
 #include "ea/editor/FeatureText.hpp"
 
@@ -67,7 +68,7 @@ Tones lightTonesFor(ObjectType type) {
     }
 }
 
-Tones tonesFor(ObjectType type) {
+Tones themeTonesFor(ObjectType type) {
     const auto& c = ea::gui::m3();
     if (c.isLight) return lightTonesFor(type);
     switch (type) {
@@ -88,6 +89,31 @@ Tones tonesFor(ObjectType type) {
         case ObjectType::Port: return {c.surfaceHigh, c.surfaceHigh, c.secondary};
         default: return {c.surfaceContainer, c.surfaceHigh, c.outline};
     }
+}
+
+// The user's per-symbol colors (ObjectStyle BCol / LCol), or the theme's
+QColor fillOr(const SymbolContent& c, const QColor& theme) { return c.fill ? *c.fill : theme; }
+QColor lineOr(const SymbolContent& c, const QColor& theme) { return c.line ? *c.line : theme; }
+
+// Text drawn on the symbol's body: on a custom fill, dark or light so it stays readable
+QColor inkOn(const SymbolContent& c, const QColor& theme) {
+    if (!c.fill) return theme;
+    const auto rgb = static_cast<ea::style::Rgb>(c.fill->rgb() & 0xFFFFFF);
+    return QColor::fromRgb(ea::style::is_dark(rgb) ? ea::style::kLightText : ea::style::kDarkText);
+}
+std::optional<QColor> uniformInk(const SymbolContent& c) {
+    return c.fill ? std::optional<QColor>(inkOn(c, QColor())) : std::nullopt;
+}
+
+Tones tonesFor(const SymbolContent& c) {
+    Tones t = themeTonesFor(c.type);
+    if (c.fill) {
+        const bool dark = ea::style::is_dark(static_cast<ea::style::Rgb>(c.fill->rgb() & 0xFFFFFF));
+        t.body = *c.fill;
+        t.header = dark ? c.fill->lighter(125) : c.fill->darker(110);
+    }
+    if (c.line) t.accent = *c.line;
+    return t;
 }
 
 QColor visibilityColor(ea::Scope scope) {
@@ -215,7 +241,9 @@ void paintHeader(QPainter* p, const QRectF& rect, const QPainterPath& card, cons
     qreal y = rect.top() + (c.stereotype.isEmpty() ? 2.0 : 3.0);
     if (!c.stereotype.isEmpty()) {
         drawCentered(p, QRectF(rect.left() + 4.0, y, availW, StereotypeLineH), guillemets(c.stereotype),
-                     M3Typography::labelMedium(), (t.accent == ea::gui::m3().outline || t.accent == QColor("#5F6368")) ? ea::gui::m3().primary : t.accent);
+                     M3Typography::labelMedium(),
+                     c.fill ? inkOn(c, QColor())
+                            : ((t.accent == ea::gui::m3().outline || t.accent == QColor("#5F6368")) ? ea::gui::m3().primary : t.accent));
         y += StereotypeLineH;
     }
 
@@ -237,7 +265,7 @@ void paintHeader(QPainter* p, const QRectF& rect, const QPainterPath& card, cons
     }
 
     p->setFont(nameFont);
-    p->setPen(ea::gui::m3().onSurface);
+    p->setPen(inkOn(c, ea::gui::m3().onSurface));
     const qreal nameBottom = (!hasBody && rect.height() <= 85.0) ? (rect.bottom() - 3.0) : (rect.top() + hh - 2.0);
     const QRectF nameRect(rect.left() + 4.0, y, availW, std::max(14.0, nameBottom - y));
     p->drawText(nameRect, Qt::AlignCenter | Qt::TextWordWrap, cleanName);
@@ -245,7 +273,7 @@ void paintHeader(QPainter* p, const QRectF& rect, const QPainterPath& card, cons
 
 // One compartment; adapts row height and font size smoothly so compact EA boxes (~70 px) show all attributes
 qreal paintFeatures(QPainter* p, const QRectF& rect, qreal y, const std::vector<FeatureLine>& features,
-                    const QColor& signatureColor, bool compact) {
+                    const QColor& signatureColor, bool compact, std::optional<QColor> ink = std::nullopt) {
     QFont font = M3Typography::bodySmallMono();
     qreal lineH = LineH;
     qreal padY = PadY;
@@ -293,17 +321,17 @@ qreal paintFeatures(QPainter* p, const QRectF& rect, qreal y, const std::vector<
     y += padY;
     for (const auto& f : features) {
         if (y + lineH > rect.bottom() - BorderWidth + 1.5) return rect.bottom();
-        p->setPen(visibilityColor(f.visibility));
+        p->setPen(ink ? *ink : visibilityColor(f.visibility));
         p->drawText(QRectF(rect.left() + padX, y, gutter, lineH), Qt::AlignLeft | Qt::AlignVCenter,
                     QString::fromStdString(ea::editor::visibility_symbol(f.visibility)));
 
         const QString sig = fm.elidedText(f.signature, Qt::ElideRight, textWidth);
-        p->setPen(signatureColor);
+        p->setPen(ink ? *ink : signatureColor);
         p->drawText(QRectF(textLeft, y, textWidth, lineH), Qt::AlignLeft | Qt::AlignVCenter, sig);
         const qreal typeLeft = textLeft + fm.horizontalAdvance(sig);
         if (!f.type.isEmpty() && typeLeft < textLeft + textWidth) {
             const qreal room = textLeft + textWidth - typeLeft;
-            p->setPen(ea::gui::m3().secondary);
+            p->setPen(ink ? *ink : ea::gui::m3().secondary);
             p->drawText(QRectF(typeLeft, y, room, lineH), Qt::AlignLeft | Qt::AlignVCenter,
                         fm.elidedText(QStringLiteral(" : ") + f.type, Qt::ElideRight, room));
         }
@@ -318,7 +346,7 @@ void paintCompartmentLine(QPainter* p, const QRectF& rect, qreal y) {
 }
 
 void paintClassifier(QPainter* p, const QRectF& rect, const SymbolContent& c) {
-    const Tones t = tonesFor(c.type);
+    const Tones t = tonesFor(c);
     const QPainterPath card = outlinePath(rect, c.type);
     paintShadow(p, card);
     p->fillPath(card, t.body);
@@ -330,11 +358,11 @@ void paintClassifier(QPainter* p, const QRectF& rect, const SymbolContent& c) {
                          (totalRows > 0 && hh + 2 * PadY + static_cast<qreal>(totalRows) * LineH > rect.height());
 
     qreal y = rect.top() + hh;
-    if (!c.attributes.empty()) y = paintFeatures(p, rect, y, c.attributes, ea::gui::m3().onSurfaceVariant, compact);
+    if (!c.attributes.empty()) y = paintFeatures(p, rect, y, c.attributes, ea::gui::m3().onSurfaceVariant, compact, uniformInk(c));
     const qreal minOpSpace = compact ? 16.0 : (PadY + LineH);
     if (!c.operations.empty() && y + minOpSpace <= rect.bottom()) {
         paintCompartmentLine(p, rect, y);
-        paintFeatures(p, rect, y, c.operations, ea::gui::m3().onSurface, compact);
+        paintFeatures(p, rect, y, c.operations, ea::gui::m3().onSurface, compact, uniformInk(c));
     }
 
     p->setPen(QPen(t.accent, BorderWidth));
@@ -493,7 +521,7 @@ void paintNote(QPainter* p, const QRectF& rect, const SymbolContent& c) {
     sheet.lineTo(rect.bottomRight());
     sheet.lineTo(rect.bottomLeft());
     sheet.closeSubpath();
-    paintCard(p, sheet, tonesFor(c.type).body, withAlpha(s.warning, 180));
+    paintCard(p, sheet, tonesFor(c).body, lineOr(c, withAlpha(s.warning, 180)));
 
     QPainterPath fold;
     fold.moveTo(rect.right() - NoteFold, rect.top());
@@ -507,7 +535,7 @@ void paintNote(QPainter* p, const QRectF& rect, const SymbolContent& c) {
     const QRectF textRect = rect.adjusted(8.0, 6.0, -8.0 - NoteFold * 0.4, -6.0);
     QFont noteFont = M3Typography::bodyMedium();
     if (rect.width() < 150.0) noteFont.setPixelSize(10);
-    drawAutoFitText(p, textRect, body, noteFont, s.onSurfaceVariant,
+    drawAutoFitText(p, textRect, body, noteFont, inkOn(c, s.onSurfaceVariant),
                     Qt::AlignLeft | Qt::AlignTop | Qt::TextWordWrap, 8);
 }
 
@@ -515,15 +543,15 @@ void paintBoundary(QPainter* p, const QRectF& rect, const SymbolContent& c) {
     const auto& s = ea::gui::m3();
     QPainterPath frame;
     frame.addRoundedRect(rect, CornerRadius, CornerRadius);
-    p->fillPath(frame, withAlpha(s.surfaceContainer, 42));
-    p->setPen(QPen(withAlpha(s.outline, 190), 1.4, Qt::SolidLine));
+    p->fillPath(frame, fillOr(c, withAlpha(s.surfaceContainer, 42)));
+    p->setPen(QPen(lineOr(c, withAlpha(s.outline, 190)), 1.4, Qt::SolidLine));
     p->setBrush(Qt::NoBrush);
     p->drawPath(frame);
 
     const QString title = decodeEaEntities(c.name);
     if (!title.isEmpty()) {
         drawCentered(p, QRectF(rect.left() + PadX, rect.top() + PadY, rect.width() - 2 * PadX, NameLineH),
-                     title, M3Typography::titleSmall(), s.onSurfaceVariant);
+                     title, M3Typography::titleSmall(), inkOn(c, s.onSurfaceVariant));
     }
 }
 
@@ -536,24 +564,24 @@ void paintText(QPainter* p, const QRectF& rect, const SymbolContent& c) {
 }
 
 void paintUseCase(QPainter* p, const QRectF& rect, const SymbolContent& c) {
-    const Tones t = tonesFor(c.type);
+    const Tones t = tonesFor(c);
     paintCard(p, outlinePath(rect, c.type), t.body, t.accent);
     const qreal mx = std::max(8.0, rect.width() * 0.11);
     const qreal my = std::max(5.0, rect.height() * 0.10);
     QRectF text = rect.adjusted(mx, my, -mx, -my);
     if (!c.stereotype.isEmpty()) {
         drawCentered(p, QRectF(text.left(), text.top(), text.width(), StereotypeLineH),
-                     guillemets(c.stereotype), M3Typography::labelMedium(), ea::gui::m3().tertiary);
+                     guillemets(c.stereotype), M3Typography::labelMedium(), inkOn(c, ea::gui::m3().tertiary));
         text.setTop(text.top() + StereotypeLineH);
     }
     QFont ucFont = M3Typography::titleSmall();
     ucFont.setPixelSize(11);
-    drawAutoFitText(p, text, decodeEaEntities(c.name), ucFont, ea::gui::m3().onSurface,
+    drawAutoFitText(p, text, decodeEaEntities(c.name), ucFont, inkOn(c, ea::gui::m3().onSurface),
                     Qt::AlignCenter | Qt::TextWordWrap, 7);
 }
 
 void paintActor(QPainter* p, const QRectF& rect, const SymbolContent& c) {
-    const Tones t = tonesFor(c.type);
+    const Tones t = tonesFor(c);
     paintCard(p, outlinePath(rect, c.type), t.body, withAlpha(t.accent, 160));
 
     constexpr qreal HeadR = 9, BodyLen = 19, ArmY = 7, ArmHalf = 12, LegDx = 10, LegLen = 14;
@@ -569,7 +597,7 @@ void paintActor(QPainter* p, const QRectF& rect, const SymbolContent& c) {
     p->drawLine(QPointF(cx, hip), QPointF(cx + LegDx, hip + LegLen));
 
     p->setFont(M3Typography::titleSmall());
-    p->setPen(ea::gui::m3().onSurface);
+    p->setPen(inkOn(c, ea::gui::m3().onSurface));
     const qreal labelW = std::max(rect.width() - M3Spacing::Small, 110.0);
     const qreal labelH = std::max(rect.bottom() - hip - LegLen - M3Spacing::ExtraSmall, 32.0);
     const QRectF nameRect(cx - labelW / 2.0, hip + LegLen + M3Spacing::ExtraSmall, labelW, labelH);
@@ -577,7 +605,7 @@ void paintActor(QPainter* p, const QRectF& rect, const SymbolContent& c) {
 }
 
 void paintComponent(QPainter* p, const QRectF& rect, const SymbolContent& c) {
-    const Tones t = tonesFor(c.type);
+    const Tones t = tonesFor(c);
     paintCard(p, outlinePath(rect, c.type), t.body, t.accent);
 
     // UML component glyph, top right
@@ -593,11 +621,11 @@ void paintComponent(QPainter* p, const QRectF& rect, const SymbolContent& c) {
     qreal top = rect.top() + PadY;
     if (!c.stereotype.isEmpty()) {
         drawCentered(p, QRectF(rect.left() + PadX, top, textRight, StereotypeLineH), guillemets(c.stereotype),
-                     M3Typography::labelMedium(), ea::gui::m3().tertiary);
+                     M3Typography::labelMedium(), inkOn(c, ea::gui::m3().tertiary));
         top += StereotypeLineH;
     }
     p->setFont(M3Typography::titleMedium());
-    p->setPen(ea::gui::m3().onPrimaryContainer);
+    p->setPen(inkOn(c, ea::gui::m3().onPrimaryContainer));
     p->drawText(QRectF(rect.left() + PadX, top, textRight, rect.bottom() - top - PadY),
                 Qt::AlignCenter | Qt::TextWordWrap, c.name);
 }
@@ -605,7 +633,7 @@ void paintComponent(QPainter* p, const QRectF& rect, const SymbolContent& c) {
 // UML 2.5.1 Artifact (§19.3): rectangle with folded-corner document glyph in top-right and «artifact» stereotype
 void paintArtifact(QPainter* p, const QRectF& rect, const SymbolContent& c) {
     const auto& s = ea::gui::m3();
-    const Tones t = tonesFor(c.type);
+    const Tones t = tonesFor(c);
     QPainterPath card;
     card.addRoundedRect(rect, 8.0, 8.0);
     paintCard(p, card, t.body, t.accent);
@@ -642,15 +670,15 @@ void paintArtifact(QPainter* p, const QRectF& rect, const SymbolContent& c) {
     QFont nameFont = M3Typography::titleSmall();
     nameFont.setBold(true);
     drawAutoFitText(p, QRectF(rect.left() + PadX, y, textW, nameH), decodeEaEntities(c.name),
-                    nameFont, s.onSurface, Qt::AlignCenter | Qt::TextWordWrap, 8);
+                    nameFont, inkOn(c, s.onSurface), Qt::AlignCenter | Qt::TextWordWrap, 8);
 
     if (hasFeatures) {
         qreal fy = y + nameH + 2.0;
         paintCompartmentLine(p, rect, fy);
-        if (!c.attributes.empty()) fy = paintFeatures(p, rect, fy, c.attributes, s.onSurfaceVariant, true);
+        if (!c.attributes.empty()) fy = paintFeatures(p, rect, fy, c.attributes, s.onSurfaceVariant, true, uniformInk(c));
         if (!c.operations.empty() && fy + 16.0 <= rect.bottom()) {
             paintCompartmentLine(p, rect, fy);
-            paintFeatures(p, rect, fy, c.operations, s.onSurface, true);
+            paintFeatures(p, rect, fy, c.operations, s.onSurface, true, uniformInk(c));
         }
     }
 }
@@ -658,7 +686,7 @@ void paintArtifact(QPainter* p, const QRectF& rect, const SymbolContent& c) {
 // UML 2.5.1 Node / Device / ExecutionEnvironment (§19.2): 3D isometric cube with shaded top & right faces
 void paintDeploymentNode(QPainter* p, const QRectF& rect, const SymbolContent& c) {
     const auto& s = ea::gui::m3();
-    const Tones t = tonesFor(c.type);
+    const Tones t = tonesFor(c);
     const qreal d = std::clamp(std::min(rect.width(), rect.height()) * 0.14, 10.0, 16.0);
 
     const QRectF front(rect.left(), rect.top() + d, std::max(16.0, rect.width() - d), std::max(16.0, rect.height() - d));
@@ -678,7 +706,7 @@ void paintDeploymentNode(QPainter* p, const QRectF& rect, const SymbolContent& c
 
     const int bodyAlpha = c.isContainer ? 130 : 255;
     p->setPen(QPen(t.accent, 1.3, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
-    p->setBrush(withAlpha(s.surfaceHigh, bodyAlpha));
+    p->setBrush(withAlpha(c.fill ? c.fill->lighter(118) : s.surfaceHigh, bodyAlpha));
     p->drawPolygon(topFace);
     p->setBrush(withAlpha(mix(t.body, s.surfaceLowest, 0.35), bodyAlpha));
     p->drawPolygon(rightFace);
@@ -718,13 +746,13 @@ void paintDeploymentNode(QPainter* p, const QRectF& rect, const SymbolContent& c
     const int align = c.isContainer ? (Qt::AlignHCenter | Qt::AlignTop | Qt::TextWordWrap)
                                     : (Qt::AlignCenter | Qt::TextWordWrap);
     drawAutoFitText(p, QRectF(front.left() + 6.0, y, availW, nameH), decodeEaEntities(c.name),
-                    nameFont, s.onSurface, align, 8);
+                    nameFont, inkOn(c, s.onSurface), align, 8);
 }
 
 // UML 2.5.1 State (§14.2): rounded pill rectangle with header and optional internal activities
 void paintState(QPainter* p, const QRectF& rect, const SymbolContent& c) {
     const auto& s = ea::gui::m3();
-    const Tones t = tonesFor(c.type);
+    const Tones t = tonesFor(c);
     const qreal rad = std::min(18.0, std::min(rect.width(), rect.height()) * 0.35);
     QPainterPath pill;
     pill.addRoundedRect(rect, rad, rad);
@@ -735,17 +763,17 @@ void paintState(QPainter* p, const QRectF& rect, const SymbolContent& c) {
     QFont nameFont = M3Typography::titleSmall();
     nameFont.setBold(true);
     drawAutoFitText(p, QRectF(rect.left() + 8.0, rect.top() + 3.0, rect.width() - 16.0, hh - 6.0),
-                    decodeEaEntities(c.name), nameFont, s.onSurface, Qt::AlignCenter | Qt::TextWordWrap, 8);
+                    decodeEaEntities(c.name), nameFont, inkOn(c, s.onSurface), Qt::AlignCenter | Qt::TextWordWrap, 8);
     if (hasInternals) {
         paintCompartmentLine(p, rect, rect.top() + hh);
         qreal y = rect.top() + hh;
-        if (!c.attributes.empty()) y = paintFeatures(p, rect, y, c.attributes, s.onSurfaceVariant, true);
-        if (!c.operations.empty() && y + 14.0 <= rect.bottom()) paintFeatures(p, rect, y, c.operations, s.onSurface, true);
+        if (!c.attributes.empty()) y = paintFeatures(p, rect, y, c.attributes, s.onSurfaceVariant, true, uniformInk(c));
+        if (!c.operations.empty() && y + 14.0 <= rect.bottom()) paintFeatures(p, rect, y, c.operations, s.onSurface, true, uniformInk(c));
     }
 }
 
 void paintPort(QPainter* p, const QRectF& rect, const SymbolContent& c) {
-    const Tones t = tonesFor(c.type);
+    const Tones t = tonesFor(c);
     paintCard(p, outlinePath(rect, c.type), t.body, t.accent);
     if (c.name.isEmpty()) return;
     constexpr qreal LabelOverhang = 20, LabelH = 16;
@@ -769,8 +797,8 @@ void paintInitialNode(QPainter* p, const QRectF& rect, const SymbolContent& c) {
     const auto& s = ea::gui::m3();
     const qreal d = std::min(rect.width(), rect.height());
     const QRectF circle(rect.center().x() - d / 2.0, rect.center().y() - d / 2.0, d, d);
-    p->setPen(QPen(s.primary, 1.5));
-    p->setBrush(s.onSurface);
+    p->setPen(QPen(lineOr(c, s.primary), 1.5));
+    p->setBrush(fillOr(c, s.onSurface));
     p->drawEllipse(circle);
     paintLabelBelow(p, rect, c.name, 90.0);
 }
@@ -779,8 +807,8 @@ void paintFinalState(QPainter* p, const QRectF& rect, const SymbolContent& c) {
     const auto& s = ea::gui::m3();
     const qreal d = std::min(rect.width(), rect.height());
     const QRectF outer(rect.center().x() - d / 2.0, rect.center().y() - d / 2.0, d, d);
-    p->setPen(QPen(s.onSurface, 1.8));
-    p->setBrush(s.surfaceLow);
+    p->setPen(QPen(lineOr(c, s.onSurface), 1.8));
+    p->setBrush(fillOr(c, s.surfaceLow));
     p->drawEllipse(outer);
     if (c.ntype == 102) {
         // FlowFinal: circle with diagonal X
@@ -792,7 +820,7 @@ void paintFinalState(QPainter* p, const QRectF& rect, const SymbolContent& c) {
         // ActivityFinal / FinalState: bullseye
         const qreal inset = std::max(3.0, d * 0.24);
         p->setPen(Qt::NoPen);
-        p->setBrush(s.onSurface);
+        p->setBrush(lineOr(c, s.onSurface)); // the bullseye follows the outline color
         p->drawEllipse(outer.adjusted(inset, inset, -inset, -inset));
     }
     paintLabelBelow(p, rect, c.name, 90.0);
@@ -808,7 +836,7 @@ void paintDiamond(QPainter* p, const QRectF& rect, const SymbolContent& c) {
     QPainterPath path;
     path.addPolygon(poly);
     path.closeSubpath();
-    paintCard(p, path, s.surfaceContainer, s.warning);
+    paintCard(p, path, fillOr(c, s.surfaceContainer), lineOr(c, s.warning));
     paintLabelBelow(p, rect, c.name, 90.0);
 }
 
@@ -818,7 +846,7 @@ void paintForkJoinBar(QPainter* p, const QRectF& rect, const SymbolContent& c) {
     QPainterPath path;
     path.addRoundedRect(QRectF(bar.x, bar.y, bar.width, bar.height), ea::symbols::SyncBarCornerRadius,
                         ea::symbols::SyncBarCornerRadius);
-    p->fillPath(path, ea::gui::m3().onSurface);
+    p->fillPath(path, fillOr(c, lineOr(c, ea::gui::m3().onSurface))); // a bar has one color: fill, else outline
     paintLabelBelow(p, rect, c.name, 80.0);
 }
 
@@ -830,8 +858,8 @@ void paintActionOrActivity(QPainter* p, const QRectF& rect, const SymbolContent&
     pill.addRoundedRect(rect, radius, radius);
 
     if (isContainerActivity) {
-        p->fillPath(pill, withAlpha(s.surfaceContainer, 72));
-        p->setPen(QPen(withAlpha(s.primary, 200), 1.4));
+        p->fillPath(pill, withAlpha(fillOr(c, s.surfaceContainer), 72));
+        p->setPen(QPen(lineOr(c, withAlpha(s.primary, 200)), 1.4));
         p->setBrush(Qt::NoBrush);
         p->drawPath(pill);
 
@@ -844,17 +872,17 @@ void paintActionOrActivity(QPainter* p, const QRectF& rect, const SymbolContent&
     }
 
     const QColor border = (c.type == ObjectType::ExceptionHandler) ? s.warning : s.primary;
-    paintCard(p, pill, s.surfaceContainer, border);
+    paintCard(p, pill, fillOr(c, s.surfaceContainer), lineOr(c, border));
     QRectF textRect = rect.adjusted(6.0, 4.0, -6.0, -4.0);
     if (!c.stereotype.isEmpty()) {
         drawCentered(p, QRectF(textRect.left(), textRect.top(), textRect.width(), 12.0),
-                     guillemets(c.stereotype), M3Typography::labelMedium(), s.tertiary);
+                     guillemets(c.stereotype), M3Typography::labelMedium(), inkOn(c, s.tertiary));
         textRect.setTop(textRect.top() + 12.0);
     }
     QFont font = M3Typography::labelMedium();
     font.setPixelSize(11);
     const QString text = insertCamelBreakOpportunities(decodeEaEntities(c.name));
-    drawAutoFitText(p, textRect, text, font, s.onSurface, Qt::AlignCenter | Qt::TextWordWrap, 7);
+    drawAutoFitText(p, textRect, text, font, inkOn(c, s.onSurface), Qt::AlignCenter | Qt::TextWordWrap, 7);
 }
 
 void paintObjectNode(QPainter* p, const QRectF& rect, const SymbolContent& c) {
@@ -862,8 +890,8 @@ void paintObjectNode(QPainter* p, const QRectF& rect, const SymbolContent& c) {
     const bool isPin = (rect.width() <= 28.0 && rect.height() <= 28.0);
     QPainterPath box;
     box.addRoundedRect(rect, isPin ? 2.0 : 5.0, isPin ? 2.0 : 5.0);
-    p->fillPath(box, isPin ? s.surfaceHigh : s.surfaceContainer);
-    p->setPen(QPen(isPin ? s.warning : s.primary, isPin ? 1.4 : 1.2));
+    p->fillPath(box, fillOr(c, isPin ? s.surfaceHigh : s.surfaceContainer));
+    p->setPen(QPen(lineOr(c, isPin ? s.warning : s.primary), isPin ? 1.4 : 1.2));
     p->setBrush(Qt::NoBrush);
     p->drawPath(box);
 
@@ -873,7 +901,7 @@ void paintObjectNode(QPainter* p, const QRectF& rect, const SymbolContent& c) {
         paintLabelBelow(p, rect, text, 72.0);
     } else {
         QFont font = M3Typography::labelMedium();
-        drawAutoFitText(p, rect.adjusted(4.0, 3.0, -4.0, -3.0), text, font, s.onSurface,
+        drawAutoFitText(p, rect.adjusted(4.0, 3.0, -4.0, -3.0), text, font, inkOn(c, s.onSurface),
                         Qt::AlignCenter | Qt::TextWordWrap, 7);
     }
 }
@@ -883,21 +911,21 @@ void paintActivityPartition(QPainter* p, const QRectF& rect, const SymbolContent
     constexpr qreal HeaderH = 26.0;
     QPainterPath frame;
     frame.addRoundedRect(rect, 8.0, 8.0);
-    p->fillPath(frame, withAlpha(s.surfaceContainer, 34));
+    p->fillPath(frame, withAlpha(fillOr(c, s.surfaceContainer), c.fill ? 70 : 34));
 
     const QRectF header(rect.left(), rect.top(), rect.width(), std::min(HeaderH, rect.height()));
     p->save();
     p->setClipPath(frame);
-    p->fillRect(header, withAlpha(s.surfaceHigh, 120));
+    p->fillRect(header, c.fill ? *c.fill : withAlpha(s.surfaceHigh, 120));
     p->restore();
 
-    p->setPen(QPen(withAlpha(s.secondary, 195), 1.4));
+    p->setPen(QPen(lineOr(c, withAlpha(s.secondary, 195)), 1.4));
     p->setBrush(Qt::NoBrush);
     p->drawPath(frame);
     p->drawLine(QPointF(rect.left(), header.bottom()), QPointF(rect.right(), header.bottom()));
 
     drawCentered(p, header.adjusted(8.0, 0.0, -8.0, 0.0), decodeEaEntities(c.name),
-                 M3Typography::titleSmall(), s.onSurface);
+                 M3Typography::titleSmall(), inkOn(c, s.onSurface));
 }
 
 void paintEvent(QPainter* p, const QRectF& rect, const SymbolContent& c) {
@@ -922,7 +950,7 @@ void paintEvent(QPainter* p, const QRectF& rect, const SymbolContent& c) {
     QPainterPath path;
     path.addPolygon(poly);
     path.closeSubpath();
-    paintCard(p, path, s.surfaceContainer, s.warning);
+    paintCard(p, path, fillOr(c, s.surfaceContainer), lineOr(c, s.warning));
 
     QRectF textRect = (c.ntype == 1)
                           ? rect.adjusted(notch + 1.0, 3.0, -2.0, -3.0)
@@ -930,7 +958,7 @@ void paintEvent(QPainter* p, const QRectF& rect, const SymbolContent& c) {
     QFont evFont = M3Typography::labelMedium();
     evFont.setPointSizeF(7.5);
     p->setFont(evFont);
-    p->setPen(s.onSurface);
+    p->setPen(inkOn(c, s.onSurface));
     p->drawText(textRect, Qt::AlignCenter | Qt::TextWordWrap | Qt::TextWrapAnywhere, decodeEaEntities(c.name));
 }
 
@@ -945,9 +973,9 @@ void paintPackage(QPainter* p, const QRectF& rect, const SymbolContent& c) {
     QPainterPath body;
     body.addRoundedRect(QRectF(rect.left(), rect.top() + tabH, rect.width(), rect.height() - tabH), 8.0, 8.0);
 
-    p->fillPath(tab, withAlpha(s.surfaceHigh, largeContainer ? 130 : 230));
-    p->fillPath(body, withAlpha(s.surface, largeContainer ? 75 : 235));
-    p->setPen(QPen(s.secondary, 1.2));
+    p->fillPath(tab, withAlpha(c.fill ? c.fill->darker(108) : s.surfaceHigh, largeContainer ? 130 : 230));
+    p->fillPath(body, withAlpha(fillOr(c, s.surface), largeContainer ? 75 : 235));
+    p->setPen(QPen(lineOr(c, s.secondary), 1.2));
     p->setBrush(Qt::NoBrush);
     p->drawPath(tab);
     p->drawPath(body);
@@ -955,7 +983,7 @@ void paintPackage(QPainter* p, const QRectF& rect, const SymbolContent& c) {
     const QRectF titleRect(rect.left() + 8.0, rect.top() + tabH + 4.0, rect.width() - 16.0,
                            largeContainer ? 22.0 : (rect.height() - tabH - 8.0));
     p->setFont(M3Typography::titleSmall());
-    p->setPen(s.onSurface);
+    p->setPen(inkOn(c, s.onSurface));
     p->drawText(titleRect, (largeContainer ? (Qt::AlignLeft | Qt::AlignTop) : Qt::AlignCenter) | Qt::TextWordWrap,
                 decodeEaEntities(c.name));
 }
@@ -973,27 +1001,27 @@ bool paintRobustnessIcon(QPainter* p, const QRectF& rect, const SymbolContent& c
 
     if (st == "boundary") {
         // ⊢○ Boundary icon (UI / interface)
-        const QColor accent = s.primary;
+        const QColor accent = lineOr(c, s.primary);
         p->setPen(QPen(accent, 2.0, Qt::SolidLine, Qt::RoundCap));
-        p->setBrush(s.surfaceContainer);
+        p->setBrush(fillOr(c, s.surfaceContainer));
         const qreal barX = cx - r - std::max(7.0, r * 0.55);
         p->drawLine(QPointF(barX, cy - r * 0.85), QPointF(barX, cy + r * 0.85));
         p->drawLine(QPointF(barX, cy), QPointF(cx - r, cy));
         p->drawEllipse(QPointF(cx, cy), r, r);
     } else if (st == "control") {
         // ↻ Control icon (controller / logic)
-        const QColor accent = s.warning;
+        const QColor accent = lineOr(c, s.warning);
         p->setPen(QPen(accent, 2.0, Qt::SolidLine, Qt::RoundCap));
-        p->setBrush(s.surfaceContainer);
+        p->setBrush(fillOr(c, s.surfaceContainer));
         p->drawEllipse(QPointF(cx, cy), r, r);
         const QPointF top(cx, cy - r);
         p->drawLine(top, top + QPointF(5.5, -4.5));
         p->drawLine(top, top + QPointF(5.5, 4.5));
     } else {
         // ◯̲ Entity icon (domain data)
-        const QColor accent = s.success;
+        const QColor accent = lineOr(c, s.success);
         p->setPen(QPen(accent, 2.0, Qt::SolidLine, Qt::RoundCap));
-        p->setBrush(s.surfaceContainer);
+        p->setBrush(fillOr(c, s.surfaceContainer));
         p->drawEllipse(QPointF(cx, cy), r, r);
         p->drawLine(QPointF(cx - r * 1.15, cy + r + 2.0), QPointF(cx + r * 1.15, cy + r + 2.0));
     }

@@ -9,6 +9,8 @@
 #include "ea/export/Exporters.hpp"
 #include "ea/editor/FeatureText.hpp"
 #include "ea/core/Utils.hpp"
+#include "ea/diagram/ObjectStyle.hpp"
+#include <QColorDialog>
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDialog>
@@ -490,6 +492,7 @@ void DiagramView::wireElementItem(DiagramElementItem* item) {
         }
     });
     connect(item, &DiagramElementItem::removeRequested, this, &DiagramView::onRemoveElementRequested);
+    connect(item, &DiagramElementItem::colorChangeRequested, this, &DiagramView::onColorChangeRequested);
     connect(item, &DiagramElementItem::deleteFromModelRequested, this, [this](int elementId) {
         emit deleteElementsFromModelRequested({elementId});
     });
@@ -1053,6 +1056,54 @@ void DiagramView::createConnectorBetween(DiagramElementItem* startItem, DiagramE
     else if (chosen == "Aggregation") ctype = ea::ConnectorType::Aggregation;
 
     addConnector(startItem->getElementId(), endItem->getElementId(), ctype);
+}
+
+bool DiagramView::setSymbolColor(const std::vector<int>& elementIds, SymbolColorPart part, const QColor& color) {
+    if (!m_diagram) return false;
+    std::vector<ea::editor::SymbolStyleChange> changes;
+    for (int id : elementIds) {
+        auto* item = elementItem(id);
+        const auto obj = item ? item->getDiagramObject() : nullptr;
+        if (!obj) continue;
+        auto colors = ea::style::symbol_colors(obj->GetStyle());
+        const auto rgb = static_cast<ea::style::Rgb>(color.rgb() & 0xFFFFFF);
+        if (part == SymbolColorPart::Fill) colors.fill = rgb;
+        else if (part == SymbolColorPart::Line) colors.line = rgb;
+        else colors = {};
+        std::string after = ea::style::with_symbol_colors(obj->GetStyle(), colors);
+        if (after != obj->GetStyle()) changes.push_back({id, obj->GetStyle(), std::move(after)});
+    }
+    if (changes.empty()) return false;
+    const char* what = part == SymbolColorPart::Fill   ? "Color de relleno"
+                       : part == SymbolColorPart::Line ? "Color de contorno"
+                                                       : "Restablecer colores";
+    return run(std::make_shared<ea::editor::ChangeSymbolStyleCommand>(editContext(), std::move(changes), what));
+}
+
+void DiagramView::onColorChangeRequested(int elementId, SymbolColorPart part) {
+    // Right click on one of several selected symbols colors all of them; otherwise just that one
+    std::vector<int> ids;
+    auto* clicked = elementItem(elementId);
+    if (clicked && clicked->isSelected()) {
+        for (auto* i : scene()->selectedItems()) {
+            if (auto* e = dynamic_cast<DiagramElementItem*>(i)) ids.push_back(e->getElementId());
+        }
+    }
+    if (ids.empty()) ids.push_back(elementId);
+    if (part == SymbolColorPart::Reset) {
+        setSymbolColor(ids, part);
+        return;
+    }
+    // Start from the symbol's current custom color, if it has one
+    QColor initial = part == SymbolColorPart::Fill ? QColor(Qt::white) : ea::gui::m3().primary;
+    if (clicked && clicked->getDiagramObject()) {
+        const auto colors = ea::style::symbol_colors(clicked->getDiagramObject()->GetStyle());
+        const auto& current = part == SymbolColorPart::Fill ? colors.fill : colors.line;
+        if (current) initial = QColor::fromRgb(*current);
+    }
+    const QColor chosen = QColorDialog::getColor(initial, this,
+                                                 part == SymbolColorPart::Fill ? "Color de relleno" : "Color de contorno");
+    if (chosen.isValid()) setSymbolColor(ids, part, chosen);
 }
 
 void DiagramView::editElement(int elementId) {

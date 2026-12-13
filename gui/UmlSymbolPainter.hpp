@@ -1,4 +1,6 @@
 #pragma once
+#include <QColor>
+#include <optional>
 
 // Material Design 3 / Nord rendering of standard UML symbols on the canvas
 // (diseño/ guide, steps 3-4): 12 px corners, tonal header gradient clipped to the card,
@@ -28,6 +30,9 @@ struct SymbolContent {
     QString notes;      // Note text
     std::vector<FeatureLine> attributes;
     std::vector<FeatureLine> operations;
+    // The user's colors for this symbol on this diagram (right click → relleno / contorno); empty: theme colors
+    std::optional<QColor> fill;
+    std::optional<QColor> line;
 };
 
 // Body, header, compartments and text of the symbol inside `rect`
