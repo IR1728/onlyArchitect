@@ -11,7 +11,8 @@
 #include <QSizeF>
 #include <QString>
 #include <memory>
-#include <map>
+#include <QHash>
+#include <unordered_map>
 #include <string>
 
 namespace ea::gui {
@@ -19,7 +20,11 @@ namespace ea::gui {
 // Glyph macros already defined (\gdef, so they live for the whole document): share one between all
 // the pictures of a document so each glyph is written once
 struct TikzGlyphTable {
-    std::map<std::string, int> ids; // font + glyph -> macro number
+    // Looked up once per glyph drawn, so keyed by integers, not strings: a font id per distinct
+    // (family, style, size, weight) and, per glyph, kind | font id | glyph index -> macro number
+    // (-1 for a blank glyph). Numbers follow insertion order, so the output is deterministic.
+    QHash<QString, quint32> fonts;
+    std::unordered_map<quint64, int> glyphs;
 };
 
 class TikzPaintEngine;

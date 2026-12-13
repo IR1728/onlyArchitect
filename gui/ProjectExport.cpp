@@ -95,6 +95,7 @@ ProjectExportReport exportProject(Repository& repo, const ProjectExportOptions& 
     std::unique_ptr<PdfBook> pdf;
     if (options.format == Format::Pdf) pdf = std::make_unique<PdfBook>(&file, project);
     std::vector<Rendered> rendered;
+    rendered.reserve(targets.size()); // one per diagram, known up front
     TikzGlyphTable glyphs; // each glyph outline written once for the whole document
 
     for (size_t i = 0; i < targets.size(); ++i) {
