@@ -21,8 +21,8 @@ struct ActivationBar {
 
 enum class LifelineHead { Box, Actor };
 
-inline constexpr double HeadHeight = 44.0;      // box head
-inline constexpr double ActorHeadHeight = 70.0; // stick figure + name
+inline constexpr double HeadHeight = 48.0;      // box head
+inline constexpr double ActorHeadHeight = 76.0; // stick figure + bold wrapped name
 inline constexpr double ActivationWidth = 12.0;
 inline constexpr double ActivationNestOffset = 6.0;
 

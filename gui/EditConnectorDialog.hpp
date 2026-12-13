@@ -15,6 +15,9 @@ public:
 
     bool isModified() const { return m_modified; }
 
+    // Collects callable method signatures from target element, its classifier, and matching classes in the model
+    static QStringList operationsForTarget(ea::Repository& repo, int targetId);
+
 private slots:
     void onSave();
 

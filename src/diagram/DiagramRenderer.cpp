@@ -1,5 +1,6 @@
 #include "ea/diagram/DiagramRenderer.hpp"
 #include "ea/diagram/CoordinateSystem.hpp"
+#include "ea/diagram/SequenceModel.hpp"
 #include "ea/core/Utils.hpp"
 #include "ea/tikz/TikzDocument.hpp"
 #include <sstream>
@@ -9,6 +10,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <cstring>
+#include <unordered_map>
 #include <utility>
 #include <string_view>
 #include <vector>
@@ -435,6 +437,28 @@ ScreenPoint clip_to_rect_border(const ScreenRect& rect, const ScreenPoint& targe
     return {cx + t_min * dx, cy + t_min * dy};
 }
 
+using ActivationMap = std::unordered_map<int, std::vector<sequence::Activation>>;
+
+ActivationMap collect_sequence_activations(const Diagram& diagram, Repository& repo) {
+    ActivationMap result;
+    if (diagram.GetType() != DiagramType::Sequence) return result;
+    std::vector<std::shared_ptr<Connector>> keep;
+    std::vector<const Connector*> raw;
+    for (size_t i = 0; i < diagram.GetDiagramLinks().size(); ++i) {
+        auto link = diagram.GetDiagramLinks().GetAt(static_cast<short>(i));
+        if (!link || link->IsHidden()) continue;
+        auto conn = repo.GetConnectorByID(link->GetConnectorID());
+        if (conn && conn->GetType() == ConnectorType::Message) {
+            keep.push_back(conn);
+            raw.push_back(conn.get());
+        }
+    }
+    for (const auto& act : sequence::compute_activations(raw)) {
+        result[act.lifelineId].push_back(act);
+    }
+    return result;
+}
+
 std::vector<ScreenPoint> build_connector_screen_points(const Diagram& diagram, const DiagramLink& dlink,
                                                        const Connector& conn, const CoordinateSystem& coords) {
     const DiagramObject* start_dobj = nullptr;
@@ -449,6 +473,30 @@ std::vector<ScreenPoint> build_connector_screen_points(const Diagram& diagram, c
     if (start_dobj && end_dobj) {
         const ScreenRect r1 = coords.ToScreenRect(*start_dobj);
         const ScreenRect r2 = coords.ToScreenRect(*end_dobj);
+
+        // UML 2.5.1 Sequence Messages: horizontal line between lifeline centerlines (or self-call loop)
+        if (diagram.GetType() == DiagramType::Sequence && conn.GetType() == ConnectorType::Message) {
+            const double cx1 = r1.x + r1.width / 2.0;
+            const double cx2 = r2.x + r2.width / 2.0;
+            const int msgY = sequence::message_y(conn);
+            double sy = (msgY > 0)
+                ? coords.ToScreenPoint(0, -msgY).y
+                : (std::min(r1.y, r2.y) + 88.0 + std::max(0, conn.GetSequenceNo() - 1) * 44.0);
+            if (start_dobj->GetElementID() == end_dobj->GetElementID()) {
+                // Self-call loop on the right side of the lifeline
+                constexpr double LoopW = 46.0;
+                constexpr double LoopH = 26.0;
+                pts.push_back({cx1, sy});
+                pts.push_back({cx1 + LoopW, sy});
+                pts.push_back({cx1 + LoopW, sy + LoopH});
+                pts.push_back({cx1, sy + LoopH});
+            } else {
+                pts.push_back({cx1, sy});
+                pts.push_back({cx2, sy});
+            }
+            return pts;
+        }
+
         if (!waypoints.empty()) {
             ScreenPoint firstWp = coords.ToScreenPoint(waypoints.front().x, waypoints.front().y);
             pts.push_back(clip_to_rect_border(r1, firstWp));
@@ -473,13 +521,17 @@ void cairo_draw_connector(cairo_t* cr, const Diagram& diagram, const DiagramLink
     if (pts.size() < 2) return;
 
     const ConnectorType type = conn->GetType();
+    const bool isSeqMsg = (diagram.GetType() == DiagramType::Sequence && type == ConnectorType::Message);
+    const auto msgSort = isSeqMsg ? sequence::message_sort(*conn) : sequence::MessageSort::Synchronous;
+
     cairo_save(cr);
-    cairo_hex(cr, tok().Secondary);
+    cairo_hex(cr, isSeqMsg ? tok().OnSurfaceVariant : tok().Secondary);
     cairo_set_line_width(cr, 1.5);
     if (type == ConnectorType::Realization || type == ConnectorType::Dependency ||
         type == ConnectorType::Usage || type == ConnectorType::Abstraction ||
         type == ConnectorType::UseCaseLink || type == ConnectorType::PackageImport ||
-        type == ConnectorType::PackageMerge) {
+        type == ConnectorType::PackageMerge ||
+        (isSeqMsg && (msgSort == sequence::MessageSort::Reply || msgSort == sequence::MessageSort::Create))) {
         const double dashes[] = {6.0, 4.0};
         cairo_set_dash(cr, dashes, 2, 0.0);
     } else if (type == ConnectorType::NoteLink) {
@@ -495,7 +547,7 @@ void cairo_draw_connector(cairo_t* cr, const Diagram& diagram, const DiagramLink
     const ScreenPoint& prev = pts[pts.size() - 2];
     const ScreenPoint& tip = pts.back();
     const double angle = std::atan2(tip.y - prev.y, tip.x - prev.x);
-    constexpr double ArrowSize = 12.0;
+    constexpr double ArrowSize = 11.0;
     const double x1 = tip.x - std::cos(angle - std::numbers::pi / 6.0) * ArrowSize;
     const double y1 = tip.y - std::sin(angle - std::numbers::pi / 6.0) * ArrowSize;
     const double x2 = tip.x - std::cos(angle + std::numbers::pi / 6.0) * ArrowSize;
@@ -529,12 +581,22 @@ void cairo_draw_connector(cairo_t* cr, const Diagram& diagram, const DiagramLink
             cairo_stroke(cr);
         }
     } else if (type == ConnectorType::Message) {
-        cairo_move_to(cr, tip.x, tip.y);
-        cairo_line_to(cr, x1, y1);
-        cairo_line_to(cr, x2, y2);
-        cairo_close_path(cr);
-        cairo_hex(cr, tok().Secondary);
-        cairo_fill(cr);
+        if (isSeqMsg && (msgSort == sequence::MessageSort::Reply || msgSort == sequence::MessageSort::Asynchronous ||
+                         msgSort == sequence::MessageSort::Create)) {
+            // Open arrowhead for Reply / Asynchronous / Create messages (UML 2.5.1 §17.4.4)
+            cairo_move_to(cr, x1, y1);
+            cairo_line_to(cr, tip.x, tip.y);
+            cairo_line_to(cr, x2, y2);
+            cairo_stroke(cr);
+        } else {
+            // Filled arrowhead for Synchronous / Delete calls
+            cairo_move_to(cr, tip.x, tip.y);
+            cairo_line_to(cr, x1, y1);
+            cairo_line_to(cr, x2, y2);
+            cairo_close_path(cr);
+            cairo_hex(cr, isSeqMsg ? tok().OnSurfaceVariant : tok().Secondary);
+            cairo_fill(cr);
+        }
     } else if (type == ConnectorType::Dependency || type == ConnectorType::Usage ||
                type == ConnectorType::Abstraction || type == ConnectorType::ControlFlow ||
                type == ConnectorType::ObjectFlow || type == ConnectorType::InterruptFlow ||
@@ -547,19 +609,39 @@ void cairo_draw_connector(cairo_t* cr, const Diagram& diagram, const DiagramLink
         cairo_stroke(cr);
     }
 
-    if (!conn->GetName().empty() || !conn->GetStereotype().empty()) {
-        const size_t midIdx = pts.size() / 2;
-        const double mx = (pts[midIdx - 1].x + pts[midIdx].x) / 2.0;
-        const double my = (pts[midIdx - 1].y + pts[midIdx].y) / 2.0 - 6.0;
-        std::string label;
+    std::string label;
+    if (isSeqMsg) {
+        label = sequence::message_label(*conn);
+    } else if (!conn->GetName().empty() || !conn->GetStereotype().empty()) {
         if (!conn->GetStereotype().empty()) label += "«" + conn->GetStereotype() + "» ";
         label += conn->GetName();
+    }
+    if (!label.empty()) {
+        double mx = 0.0, my = 0.0;
+        bool leftAligned = false;
+        if (isSeqMsg && pts.size() == 4) {
+            // Self-call: place label cleanly to the right of the loop
+            mx = pts[1].x + 6.0;
+            my = (pts[1].y + pts[2].y) / 2.0 + 4.0;
+            leftAligned = true;
+        } else {
+            const size_t midIdx = pts.size() / 2;
+            mx = (pts[midIdx - 1].x + pts[midIdx].x) / 2.0;
+            my = (pts[midIdx - 1].y + pts[midIdx].y) / 2.0 - 6.0;
+        }
         cairo_select_font_face(cr, "Sans", CAIRO_FONT_SLANT_NORMAL, CAIRO_FONT_WEIGHT_NORMAL);
         cairo_set_font_size(cr, 11.0);
         cairo_text_extents_t ext;
         cairo_text_extents(cr, label.c_str(), &ext);
-        cairo_hex(cr, tok().OnSurfaceVariant);
-        cairo_move_to(cr, mx - ext.width / 2.0, my);
+        const double tx = leftAligned ? mx : (mx - ext.width / 2.0);
+        // Subtle halo behind sequence labels so text stays legible across vertical dashed lifelines
+        if (isSeqMsg) {
+            cairo_hex_alpha(cr, tok().SurfaceLowest, 0.88);
+            cairo_rectangle(cr, tx - 3.0, my - ext.height - 2.0, ext.width + 6.0, ext.height + 5.0);
+            cairo_fill(cr);
+        }
+        cairo_hex(cr, isSeqMsg ? tok().OnSurface : tok().OnSurfaceVariant);
+        cairo_move_to(cr, tx, my);
         cairo_show_text(cr, label.c_str());
     }
     cairo_restore(cr);
@@ -632,7 +714,8 @@ void tikz_connector_style(const Connector& conn, tikz::Style& style) {
     }
 }
 
-void tikz_object(tikz::Document& doc, const DiagramObject& dobj, Repository& repo, const CoordinateSystem& coords) {
+void tikz_object(tikz::Document& doc, const DiagramObject& dobj, Repository& repo, const CoordinateSystem& coords,
+                 bool is_sequence = false, const ActivationMap* activations = nullptr) {
     auto elem = repo.GetElementByID(dobj.GetElementID());
     const ScreenRect r = coords.ToScreenRect(dobj);
 
@@ -644,6 +727,39 @@ void tikz_object(tikz::Document& doc, const DiagramObject& dobj, Repository& rep
 
     const tikz::Point center{r.x + r.width / 2.0, r.y + r.height / 2.0};
     const tikz::Point corner{r.x, r.y};
+
+    if (sequence::is_interaction_frame(type)) {
+        doc.Rectangle(corner, r.width, r.height, tikz_shape(tok().Surface, tok().Secondary, 1.2));
+        const std::string op = (type == ObjectType::InteractionOccurrence)
+            ? "ref" : sequence::fragment_operator(elem ? elem->GetNType() : 0);
+        doc.Text({r.x + 8.0, r.y + 8.0}, op + (name.empty() ? "" : (" [" + name + "]")),
+                 tikz_hex(tok().Primary), tikz::TextFormat{true, false, false, false});
+        return;
+    }
+
+    if (type == ObjectType::Lifeline || (is_sequence && sequence::is_lifeline_kind(type))) {
+        const double hh = std::min(46.0, r.height);
+        const double cx = r.x + r.width / 2.0;
+        tikz::Style dashed = tikz_line(tok().Outline, 1.2);
+        dashed.dash = "on 5pt off 4pt";
+        doc.Line({cx, r.y + hh}, {cx, r.y + r.height}, dashed);
+        if (activations) {
+            if (auto it = activations->find(dobj.GetElementID()); it != activations->end()) {
+                for (const auto& a : it->second) {
+                    const double top = std::max(coords.ToScreenPoint(0, -a.top).y, r.y + hh);
+                    const double bottom = std::min(coords.ToScreenPoint(0, -a.bottom).y, r.y + r.height);
+                    if (bottom > top) {
+                        doc.Rectangle({cx - 6.0 + a.depth * 6.0, top}, 12.0, bottom - top,
+                                      tikz_shape(tok().SurfaceHigh, tok().Primary, 1.0));
+                    }
+                }
+            }
+        }
+        doc.RoundedRectangle(corner, r.width, hh, 6.0, tikz_shape(tok().SurfaceHigh, tok().Primary, 1.3));
+        doc.Text({cx, r.y + hh / 2.0}, name, tikz_hex(tok().OnSurface),
+                 tikz::TextFormat{true, false, false, false}, tikz::Anchor::Center);
+        return;
+    }
 
     if (type == ObjectType::UseCase) {
         doc.Ellipse(center, r.width / 2.0, r.height / 2.0, tikz_shape(style.body, style.accent));
@@ -745,16 +861,27 @@ void tikz_connector(tikz::Document& doc, const DiagramLink& dlink, Repository& r
 
     tikz::Style style = tikz_line(tok().Secondary, 1.5);
     tikz_connector_style(*conn, style);
+    const bool isSeqMsg = (diag && diag->GetType() == DiagramType::Sequence && conn->GetType() == ConnectorType::Message);
+    if (isSeqMsg) {
+        const auto sort = sequence::message_sort(*conn);
+        if (sort == sequence::MessageSort::Reply || sort == sequence::MessageSort::Create) {
+            style.dash = "on 5pt off 4pt";
+        }
+    }
 
     std::vector<tikz::Point> path;
     path.reserve(screen_pts.size());
     for (const auto& p : screen_pts) path.push_back({p.x, p.y});
     doc.Polyline(path, style);
 
-    if (!conn->GetName().empty()) {
-        const tikz::Point mid{(screen_pts[0].x + screen_pts[1].x) / 2.0,
-                              (screen_pts[0].y + screen_pts[1].y) / 2.0 - 6.0};
-        doc.Text(mid, conn->GetName(), tikz_hex(tok().OnSurfaceVariant), {}, tikz::Anchor::Center);
+    const std::string label = isSeqMsg ? sequence::message_label(*conn) : conn->GetName();
+    if (!label.empty()) {
+        const tikz::Point mid = (isSeqMsg && screen_pts.size() == 4)
+            ? tikz::Point{screen_pts[1].x + 8.0, (screen_pts[1].y + screen_pts[2].y) / 2.0}
+            : tikz::Point{(screen_pts[0].x + screen_pts[1].x) / 2.0,
+                          (screen_pts[0].y + screen_pts[1].y) / 2.0 - 6.0};
+        doc.Text(mid, label, tikz_hex(tok().OnSurfaceVariant), {},
+                 (isSeqMsg && screen_pts.size() == 4) ? tikz::Anchor::TopLeft : tikz::Anchor::Center);
     }
 }
 
@@ -795,6 +922,9 @@ std::string DiagramRenderer::RenderToSVG(const Diagram& diagram, Repository& rep
         << "  <marker id=\"arrow\" markerWidth=\"10\" markerHeight=\"10\" refX=\"10\" refY=\"5\" orient=\"auto\">\n"
         << "    <path d=\"M0,0 L10,5 L0,10\" fill=\"none\" stroke=\"" << tok().Secondary << "\" stroke-width=\"1.5\" />\n"
         << "  </marker>\n"
+        << "  <marker id=\"arrow-filled\" markerWidth=\"11\" markerHeight=\"10\" refX=\"10\" refY=\"5\" orient=\"auto\">\n"
+        << "    <polygon points=\"0 0, 10 5, 0 10\" fill=\"" << tok().OnSurfaceVariant << "\" />\n"
+        << "  </marker>\n"
         << "  <marker id=\"composition\" markerWidth=\"16\" markerHeight=\"10\" refX=\"16\" refY=\"5\" orient=\"auto\">\n"
         << "    <polygon points=\"0 5, 8 0, 16 5, 8 10\" fill=\"" << tok().Secondary << "\" stroke=\"" << tok().Secondary << "\" stroke-width=\"1\" />\n"
         << "  </marker>\n"
@@ -823,11 +953,83 @@ std::string DiagramRenderer::RenderToSVG(const Diagram& diagram, Repository& rep
         return z_layer_order(*a, objects, repo) < z_layer_order(*b, objects, repo);
     });
 
+    const ActivationMap seq_activations = collect_sequence_activations(diagram, repo);
+    const bool is_seq = (diagram.GetType() == DiagramType::Sequence);
+
     // Render Elements first (containers behind nodes)
     for (const auto& obj : objects) {
-        if (obj) {
-            RenderSVGObject(svg, *obj, repo, coords);
+        if (!obj) continue;
+        auto elem = repo.GetElementByID(obj->GetElementID());
+        const ObjectType otype = elem ? elem->GetType() : ObjectType::Class;
+        if (sequence::is_interaction_frame(otype)) {
+            const ScreenRect r = coords.ToScreenRect(*obj);
+            const std::string op = (otype == ObjectType::InteractionOccurrence)
+                ? "ref" : sequence::fragment_operator(elem ? elem->GetNType() : 0);
+            const std::string title = elem ? elem->GetName() : "";
+            const double tag_w = std::max(44.0, static_cast<double>(op.size()) * 9.0 + 18.0);
+            constexpr double tag_h = 22.0;
+            svg << "<rect x=\"" << r.x << "\" y=\"" << r.y << "\" width=\"" << r.width << "\" height=\"" << r.height
+                << "\" fill=\"" << tok().Primary << "\" fill-opacity=\"0.06\" stroke=\"" << tok().Secondary
+                << "\" stroke-width=\"1.3\" />\n"
+                << "<polygon points=\"" << r.x << "," << r.y << " " << (r.x + tag_w) << "," << r.y << " "
+                << (r.x + tag_w) << "," << (r.y + tag_h - 6.0) << " " << (r.x + tag_w - 6.0) << "," << (r.y + tag_h)
+                << " " << r.x << "," << (r.y + tag_h) << "\" fill=\"" << tok().SurfaceContainer << "\" stroke=\""
+                << tok().Secondary << "\" stroke-width=\"1.2\" />\n"
+                << "<text x=\"" << (r.x + 8.0) << "\" y=\"" << (r.y + 15.0) << "\" font-family=\"" << SansFamily
+                << "\" font-size=\"11\" font-weight=\"700\" fill=\"" << tok().Primary << "\">" << utils::escape_xml(op) << "</text>\n";
+            if (!title.empty()) {
+                svg << "<text x=\"" << (r.x + 10.0) << "\" y=\"" << (r.y + tag_h + 15.0) << "\" font-family=\"" << SansFamily
+                    << "\" font-size=\"11\" fill=\"" << tok().OnSurfaceVariant << "\">[" << utils::escape_xml(title) << "]</text>\n";
+            }
+            continue;
         }
+        if (otype == ObjectType::Lifeline || (is_seq && sequence::is_lifeline_kind(otype))) {
+            const ScreenRect r = coords.ToScreenRect(*obj);
+            const std::string name = elem ? elem->GetName() : ("ID:" + std::to_string(obj->GetElementID()));
+            const std::string stereo = elem ? elem->GetStereotype() : "";
+            const double cx = r.x + r.width / 2.0;
+            const bool is_actor = (otype == ObjectType::Actor);
+            const double hh = std::min(is_actor ? 74.0 : 46.0, r.height);
+            const double head_w = std::clamp(std::max(r.width, static_cast<double>(name.size()) * 7.5 + 24.0), 96.0, 260.0);
+            const double head_x = cx - head_w / 2.0;
+
+            // Dashed vertical lifeline
+            svg << "<line x1=\"" << cx << "\" y1=\"" << (r.y + hh) << "\" x2=\"" << cx << "\" y2=\"" << (r.y + r.height)
+                << "\" stroke=\"" << tok().OnSurfaceVariant << "\" stroke-opacity=\"0.65\" stroke-width=\"1.3\" stroke-dasharray=\"6,4\" />\n";
+
+            // Activation bars
+            if (auto it = seq_activations.find(obj->GetElementID()); it != seq_activations.end()) {
+                for (const auto& a : it->second) {
+                    const double top = std::max(coords.ToScreenPoint(0, -a.top).y, r.y + hh);
+                    const double bottom = std::min(coords.ToScreenPoint(0, -a.bottom).y, r.y + r.height);
+                    if (bottom > top) {
+                        const double ax = cx - 6.0 + a.depth * 6.0;
+                        svg << "<rect x=\"" << ax << "\" y=\"" << top << "\" width=\"12\" height=\"" << (bottom - top)
+                            << "\" rx=\"2\" fill=\"" << tok().SurfaceHigh << "\" stroke=\"" << tok().Primary
+                            << "\" stroke-width=\"1.1\" />\n";
+                    }
+                }
+            }
+
+            if (is_actor) {
+                svg_actor(svg, {head_x, r.y, head_w, hh}, name, tok().Primary);
+            } else {
+                svg << "<rect x=\"" << head_x << "\" y=\"" << r.y << "\" width=\"" << head_w << "\" height=\"" << hh
+                    << "\" rx=\"8\" ry=\"8\" fill=\"" << tok().SurfaceHigh << "\" stroke=\"" << tok().Primary
+                    << "\" stroke-width=\"1.4\" filter=\"url(#drop-shadow)\" />\n";
+                double ty = r.y + (stereo.empty() ? (hh / 2.0 + 4.5) : (hh / 2.0 + 9.0));
+                if (!stereo.empty()) {
+                    svg << "<text x=\"" << cx << "\" y=\"" << (r.y + 15.0) << "\" font-family=\"" << SansFamily
+                        << "\" font-size=\"10\" text-anchor=\"middle\" fill=\"" << tok().Primary << "\">&#171;"
+                        << utils::escape_xml(stereo) << "&#187;</text>\n";
+                }
+                svg << "<text x=\"" << cx << "\" y=\"" << ty << "\" font-family=\"" << SansFamily
+                    << "\" font-size=\"12\" font-weight=\"600\" text-decoration=\"underline\" text-anchor=\"middle\" fill=\""
+                    << tok().OnSurface << "\">" << utils::escape_xml(name) << "</text>\n";
+            }
+            continue;
+        }
+        RenderSVGObject(svg, *obj, repo, coords);
     }
 
     // Render Connectors on top so arrowheads and labels are never obscured by element cards
@@ -948,6 +1150,56 @@ void DiagramRenderer::RenderSVGObject(std::ostringstream& svg, const DiagramObje
         return;
     }
 
+    if (type == ObjectType::Node || type == ObjectType::Device || type == ObjectType::ExecutionEnvironment) {
+        const double d = std::clamp(std::min(r.width, r.height) * 0.14, 10.0, 16.0);
+        const double fw = std::max(16.0, r.width - d), fh = std::max(16.0, r.height - d);
+        const char* stroke = (type == ObjectType::Device) ? tok().Primary
+                             : (type == ObjectType::ExecutionEnvironment ? tok().Tertiary : tok().Secondary);
+        svg << "<polygon points=\"" << r.x << "," << (r.y + d) << " " << (r.x + d) << "," << r.y << " "
+            << (r.x + r.width) << "," << r.y << " " << (r.x + fw) << "," << (r.y + d) << "\" fill=\""
+            << tok().SurfaceHigh << "\" stroke=\"" << stroke << "\" stroke-width=\"1.2\" />\n"
+            << "<polygon points=\"" << (r.x + fw) << "," << (r.y + d) << " " << (r.x + r.width) << "," << r.y << " "
+            << (r.x + r.width) << "," << (r.y + fh) << " " << (r.x + fw) << "," << (r.y + r.height) << "\" fill=\""
+            << tok().Surface << "\" stroke=\"" << stroke << "\" stroke-width=\"1.2\" />\n"
+            << "<rect x=\"" << r.x << "\" y=\"" << (r.y + d) << "\" width=\"" << fw << "\" height=\"" << fh
+            << "\" fill=\"" << tok().SurfaceContainer << "\" stroke=\"" << stroke << "\" stroke-width=\"1.2\" />\n";
+        std::string st = stereotype;
+        if (st.empty()) {
+            if (type == ObjectType::Device) st = "device";
+            else if (type == ObjectType::ExecutionEnvironment) st = "executionEnvironment";
+        }
+        double ty = r.y + d + 20.0;
+        if (!st.empty()) {
+            svg << "<text x=\"" << (r.x + fw / 2.0) << "\" y=\"" << ty << "\" font-family=\"" << SansFamily
+                << "\" font-size=\"11\" text-anchor=\"middle\" fill=\"" << stroke << "\">&#171;"
+                << utils::escape_xml(st) << "&#187;</text>\n";
+            ty += 18.0;
+        }
+        svg << "<text x=\"" << (r.x + fw / 2.0) << "\" y=\"" << ty << "\" font-family=\"" << SansFamily
+            << "\" font-size=\"13\" font-weight=\"600\" text-anchor=\"middle\" fill=\"" << tok().OnSurface << "\">"
+            << utils::escape_xml(name) << "</text>\n";
+        return;
+    }
+
+    if (type == ObjectType::Artifact) {
+        svg << "<rect x=\"" << r.x << "\" y=\"" << r.y << "\" width=\"" << r.width << "\" height=\"" << r.height
+            << "\" rx=\"8\" ry=\"8\" fill=\"" << tok().SurfaceContainer << "\" stroke=\"" << tok().Tertiary
+            << "\" stroke-width=\"1.2\" />\n";
+        const double dx = r.x + r.width - 24.0, dy = r.y + 8.0;
+        svg << "<polygon points=\"" << dx << "," << dy << " " << (dx + 9.0) << "," << dy << " "
+            << (dx + 14.0) << "," << (dy + 5.0) << " " << (dx + 14.0) << "," << (dy + 18.0) << " "
+            << dx << "," << (dy + 18.0) << "\" fill=\"" << tok().SurfaceHigh << "\" stroke=\"" << tok().Tertiary
+            << "\" stroke-width=\"1\" />\n";
+        const std::string st = stereotype.empty() ? "artifact" : stereotype;
+        svg << "<text x=\"" << (r.x + (r.width - 18.0) / 2.0) << "\" y=\"" << (r.y + 20.0) << "\" font-family=\"" << SansFamily
+            << "\" font-size=\"11\" text-anchor=\"middle\" fill=\"" << tok().Tertiary << "\">&#171;"
+            << utils::escape_xml(st) << "&#187;</text>\n"
+            << "<text x=\"" << (r.x + (r.width - 18.0) / 2.0) << "\" y=\"" << (r.y + r.height / 2.0 + 8.0)
+            << "\" font-family=\"" << SansFamily << "\" font-size=\"13\" font-weight=\"600\" text-anchor=\"middle\" fill=\""
+            << tok().OnSurface << "\">" << utils::escape_xml(name) << "</text>\n";
+        return;
+    }
+
     if (type == ObjectType::ObjectNode) {
         const bool is_pin = (r.width <= 28.0 && r.height <= 28.0);
         svg << "<rect x=\"" << r.x << "\" y=\"" << r.y << "\" width=\"" << r.width << "\" height=\"" << r.height
@@ -1034,9 +1286,22 @@ void DiagramRenderer::RenderSVGConnector(std::ostringstream& svg, const DiagramL
     // Marker selection
     std::string marker_end = "";
     std::string stroke_dash = "";
+    std::string stroke_color = tok().Secondary;
     ConnectorType type = conn->GetType();
+    const bool isSeqMsg = (diag && diag->GetType() == DiagramType::Sequence && type == ConnectorType::Message);
 
-    if (type == ConnectorType::Generalization) {
+    if (isSeqMsg) {
+        stroke_color = tok().OnSurfaceVariant;
+        const auto sort = sequence::message_sort(*conn);
+        if (sort == sequence::MessageSort::Reply || sort == sequence::MessageSort::Create) {
+            stroke_dash = "stroke-dasharray=\"6,4\"";
+            marker_end = "marker-end=\"url(#arrow)\"";
+        } else if (sort == sequence::MessageSort::Asynchronous) {
+            marker_end = "marker-end=\"url(#arrow)\"";
+        } else {
+            marker_end = "marker-end=\"url(#arrow-filled)\"";
+        }
+    } else if (type == ConnectorType::Generalization) {
         marker_end = "marker-end=\"url(#generalization)\"";
     } else if (type == ConnectorType::Realization) {
         marker_end = "marker-end=\"url(#generalization)\"";
@@ -1066,15 +1331,23 @@ void DiagramRenderer::RenderSVGConnector(std::ostringstream& svg, const DiagramL
     for (size_t i = 0; i < screen_pts.size(); ++i) {
         svg << screen_pts[i].x << "," << screen_pts[i].y << (i + 1 < screen_pts.size() ? " " : "");
     }
-    svg << "\" fill=\"none\" stroke=\"" << tok().Secondary << "\" stroke-width=\"1.5\" "
+    svg << "\" fill=\"none\" stroke=\"" << stroke_color << "\" stroke-width=\"1.5\" "
         << marker_end << " " << stroke_dash << " />\n";
 
     // Connector Name Label
-    if (!conn->GetName().empty() && screen_pts.size() >= 2) {
+    const std::string label = isSeqMsg ? sequence::message_label(*conn) : conn->GetName();
+    if (!label.empty() && screen_pts.size() >= 2) {
         double mid_x = (screen_pts[0].x + screen_pts[1].x) / 2.0;
         double mid_y = (screen_pts[0].y + screen_pts[1].y) / 2.0 - 6.0;
+        const char* anchor = "middle";
+        if (isSeqMsg && screen_pts.size() == 4) {
+            mid_x = screen_pts[1].x + 6.0;
+            mid_y = (screen_pts[1].y + screen_pts[2].y) / 2.0 + 4.0;
+            anchor = "start";
+        }
         svg << "<text x=\"" << mid_x << "\" y=\"" << mid_y << "\" font-family=\"" << SansFamily << "\" font-size=\"11\" font-weight=\"500\" "
-            << "text-anchor=\"middle\" fill=\"" << tok().OnSurfaceVariant << "\">" << utils::escape_xml(conn->GetName()) << "</text>\n";
+            << "text-anchor=\"" << anchor << "\" fill=\"" << (isSeqMsg ? tok().OnSurface : tok().OnSurfaceVariant) << "\">"
+            << utils::escape_xml(label) << "</text>\n";
     }
 }
 
@@ -1106,8 +1379,10 @@ std::string DiagramRenderer::RenderToTikZ(const Diagram& diagram, Repository& re
     doc.Text({20.0, 20.0}, diagram.GetName() + " (" + to_string(diagram.GetType()) + ")",
              tikz_hex(tok().OnSurfaceVariant), ea::tikz::TextFormat{true, false, false, false});
 
+    const ActivationMap seq_activations = collect_sequence_activations(diagram, repo);
+    const bool is_seq = (diagram.GetType() == DiagramType::Sequence);
     for (const auto& obj : objects) {
-        if (obj) tikz_object(doc, *obj, repo, coords);
+        if (obj) tikz_object(doc, *obj, repo, coords, is_seq, &seq_activations);
     }
     // Connectors last so arrowheads and labels are never hidden by element cards
     for (const auto& link : links) {
@@ -1177,6 +1452,9 @@ bool DiagramRenderer::RenderToPNGFile(const Diagram& diagram, Repository& repo, 
         return z_layer_order(*a, objects, repo) < z_layer_order(*b, objects, repo);
     });
 
+    const ActivationMap seq_activations = collect_sequence_activations(diagram, repo);
+    const bool is_seq = (diagram.GetType() == DiagramType::Sequence);
+
     // Render nodes
     for (const auto& obj : objects) {
         if (!obj) continue;
@@ -1185,6 +1463,117 @@ bool DiagramRenderer::RenderToPNGFile(const Diagram& diagram, Repository& repo, 
         std::string name = elem ? elem->GetName() : ("ID:" + std::to_string(obj->GetElementID()));
         const ObjectType otype = elem ? elem->GetType() : ObjectType::Class;
         const NodeStyle style = node_style(otype);
+
+        // UML 2.5.1 Combined Fragment / Interaction Use frame
+        if (sequence::is_interaction_frame(otype)) {
+            const std::string op = (otype == ObjectType::InteractionOccurrence)
+                ? "ref" : sequence::fragment_operator(elem ? elem->GetNType() : 0);
+            cairo_rectangle(cr, r.x, r.y, r.width, r.height);
+            cairo_hex_alpha(cr, tok().Primary, 0.06);
+            cairo_fill_preserve(cr);
+            cairo_hex(cr, tok().Secondary);
+            cairo_set_line_width(cr, 1.3);
+            cairo_stroke(cr);
+
+            const double tag_w = std::max(44.0, static_cast<double>(op.size()) * 9.0 + 18.0);
+            constexpr double tag_h = 22.0;
+            cairo_move_to(cr, r.x, r.y);
+            cairo_line_to(cr, r.x + tag_w, r.y);
+            cairo_line_to(cr, r.x + tag_w, r.y + tag_h - 6.0);
+            cairo_line_to(cr, r.x + tag_w - 6.0, r.y + tag_h);
+            cairo_line_to(cr, r.x, r.y + tag_h);
+            cairo_close_path(cr);
+            cairo_hex(cr, tok().SurfaceContainer);
+            cairo_fill_preserve(cr);
+            cairo_hex(cr, tok().Secondary);
+            cairo_stroke(cr);
+
+            cairo_select_font_face(cr, "Sans", CAIRO_FONT_SLANT_NORMAL, CAIRO_FONT_WEIGHT_BOLD);
+            cairo_set_font_size(cr, 11.0);
+            cairo_hex(cr, tok().Primary);
+            cairo_move_to(cr, r.x + 8.0, r.y + 15.0);
+            cairo_show_text(cr, op.c_str());
+
+            if (!name.empty()) {
+                const std::string guard = "[" + name + "]";
+                cairo_select_font_face(cr, "Sans", CAIRO_FONT_SLANT_NORMAL, CAIRO_FONT_WEIGHT_NORMAL);
+                cairo_hex(cr, tok().OnSurfaceVariant);
+                cairo_move_to(cr, r.x + 10.0, r.y + tag_h + 15.0);
+                cairo_show_text(cr, guard.c_str());
+            }
+            continue;
+        }
+
+        // UML 2.5.1 Sequence Lifeline (head box or Actor stick figure + dashed lifeline + activation bars)
+        if (otype == ObjectType::Lifeline || (is_seq && sequence::is_lifeline_kind(otype))) {
+            const double cx = r.x + r.width / 2.0;
+            const bool is_actor = (otype == ObjectType::Actor);
+            const double hh = std::min(is_actor ? 74.0 : 46.0, r.height);
+            cairo_select_font_face(cr, "Sans", CAIRO_FONT_SLANT_NORMAL, CAIRO_FONT_WEIGHT_BOLD);
+            cairo_set_font_size(cr, 12.0);
+            cairo_text_extents_t ext;
+            cairo_text_extents(cr, name.c_str(), &ext);
+            const double head_w = std::clamp(std::max(r.width, ext.width + 26.0), 96.0, 260.0);
+            const double head_x = cx - head_w / 2.0;
+
+            // Dashed vertical lifeline
+            cairo_save(cr);
+            const double dashes[] = {6.0, 4.0};
+            cairo_set_dash(cr, dashes, 2, 0.0);
+            cairo_hex_alpha(cr, tok().OnSurfaceVariant, 0.70);
+            cairo_set_line_width(cr, 1.3);
+            cairo_move_to(cr, cx, r.y + hh);
+            cairo_line_to(cr, cx, r.y + r.height);
+            cairo_stroke(cr);
+            cairo_restore(cr);
+
+            // Activation bars (execution specifications)
+            if (auto it = seq_activations.find(obj->GetElementID()); it != seq_activations.end()) {
+                for (const auto& a : it->second) {
+                    const double top = std::max(coords.ToScreenPoint(0, -a.top).y, r.y + hh);
+                    const double bottom = std::min(coords.ToScreenPoint(0, -a.bottom).y, r.y + r.height);
+                    if (bottom > top) {
+                        const double ax = cx - 6.0 + a.depth * 6.0;
+                        cairo_rounded_rect(cr, ax, top, 12.0, bottom - top, 2.0);
+                        cairo_hex(cr, tok().SurfaceHigh);
+                        cairo_fill_preserve(cr);
+                        cairo_hex(cr, tok().Primary);
+                        cairo_set_line_width(cr, 1.1);
+                        cairo_stroke(cr);
+                    }
+                }
+            }
+
+            if (is_actor) {
+                // Stick figure + bold label below feet
+                const double head_r = 7.0;
+                const double head_cy = r.y + 10.0;
+                cairo_hex(cr, tok().Primary);
+                cairo_set_line_width(cr, 2.0);
+                cairo_new_sub_path(cr);
+                cairo_arc(cr, cx, head_cy, head_r, 0.0, 2.0 * std::numbers::pi);
+                cairo_stroke(cr);
+                cairo_move_to(cr, cx, head_cy + head_r);
+                cairo_line_to(cr, cx, head_cy + 24.0);
+                cairo_move_to(cr, cx - 11.0, head_cy + 13.0);
+                cairo_line_to(cr, cx + 11.0, head_cy + 13.0);
+                cairo_move_to(cr, cx, head_cy + 24.0);
+                cairo_line_to(cr, cx - 9.0, head_cy + 36.0);
+                cairo_move_to(cr, cx, head_cy + 24.0);
+                cairo_line_to(cr, cx + 9.0, head_cy + 36.0);
+                cairo_stroke(cr);
+                cairo_draw_wrapped_centered(cr, {head_x, r.y + 48.0, head_w, 24.0}, name, 11.5, tok().OnSurface);
+            } else {
+                cairo_rounded_rect(cr, head_x, r.y, head_w, hh, 8.0);
+                cairo_hex(cr, tok().SurfaceHigh);
+                cairo_fill_preserve(cr);
+                cairo_hex(cr, tok().Primary);
+                cairo_set_line_width(cr, 1.4);
+                cairo_stroke(cr);
+                cairo_draw_wrapped_centered(cr, {head_x, r.y, head_w, hh}, name, 12.0, tok().OnSurface);
+            }
+            continue;
+        }
 
         if (otype == ObjectType::ActivityPartition || otype == ObjectType::Boundary) {
             cairo_rounded_rect(cr, r.x, r.y, r.width, r.height, 8.0);
@@ -1259,6 +1648,64 @@ bool DiagramRenderer::RenderToPNGFile(const Diagram& diagram, Repository& repo, 
                 cairo_stroke(cr);
                 cairo_draw_wrapped_centered(cr, r, name, 11.0, tok().OnSurface);
             }
+            continue;
+        }
+
+        if (otype == ObjectType::Node || otype == ObjectType::Device || otype == ObjectType::ExecutionEnvironment) {
+            const double d = std::clamp(std::min(r.width, r.height) * 0.14, 10.0, 16.0);
+            const double fw = std::max(16.0, r.width - d), fh = std::max(16.0, r.height - d);
+            const char* stroke = (otype == ObjectType::Device) ? tok().Primary
+                                 : (otype == ObjectType::ExecutionEnvironment ? tok().Tertiary : tok().Secondary);
+            // Top 3D face
+            cairo_move_to(cr, r.x, r.y + d);
+            cairo_line_to(cr, r.x + d, r.y);
+            cairo_line_to(cr, r.x + r.width, r.y);
+            cairo_line_to(cr, r.x + fw, r.y + d);
+            cairo_close_path(cr);
+            cairo_hex(cr, tok().SurfaceHigh);
+            cairo_fill_preserve(cr);
+            cairo_hex(cr, stroke);
+            cairo_set_line_width(cr, 1.2);
+            cairo_stroke(cr);
+            // Right 3D face
+            cairo_move_to(cr, r.x + fw, r.y + d);
+            cairo_line_to(cr, r.x + r.width, r.y);
+            cairo_line_to(cr, r.x + r.width, r.y + fh);
+            cairo_line_to(cr, r.x + fw, r.y + r.height);
+            cairo_close_path(cr);
+            cairo_hex(cr, tok().Surface);
+            cairo_fill_preserve(cr);
+            cairo_hex(cr, stroke);
+            cairo_stroke(cr);
+            // Front face
+            cairo_rectangle(cr, r.x, r.y + d, fw, fh);
+            cairo_hex(cr, tok().SurfaceContainer);
+            cairo_fill_preserve(cr);
+            cairo_hex(cr, stroke);
+            cairo_stroke(cr);
+            cairo_draw_wrapped_centered(cr, {r.x, r.y + d + 4.0, fw, fh - 8.0}, name, 12.0, tok().OnSurface);
+            continue;
+        }
+
+        if (otype == ObjectType::Artifact) {
+            cairo_rounded_rect(cr, r.x, r.y, r.width, r.height, 8.0);
+            cairo_hex(cr, tok().SurfaceContainer);
+            cairo_fill_preserve(cr);
+            cairo_hex(cr, tok().Tertiary);
+            cairo_set_line_width(cr, 1.2);
+            cairo_stroke(cr);
+            const double dx = r.x + r.width - 22.0, dy = r.y + 8.0;
+            cairo_move_to(cr, dx, dy);
+            cairo_line_to(cr, dx + 9.0, dy);
+            cairo_line_to(cr, dx + 14.0, dy + 5.0);
+            cairo_line_to(cr, dx + 14.0, dy + 18.0);
+            cairo_line_to(cr, dx, dy + 18.0);
+            cairo_close_path(cr);
+            cairo_hex(cr, tok().SurfaceHigh);
+            cairo_fill_preserve(cr);
+            cairo_hex(cr, tok().Tertiary);
+            cairo_stroke(cr);
+            cairo_draw_wrapped_centered(cr, {r.x + 6.0, r.y + 18.0, r.width - 26.0, r.height - 22.0}, name, 12.0, tok().OnSurface);
             continue;
         }
 

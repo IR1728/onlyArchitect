@@ -42,9 +42,13 @@ public:
 signals:
     void connectorClicked(int connectorId);
     void editRequested(int connectorId);
+    void renameRequested(int connectorId);
     void removeRequested(int connectorId);
     // The user dragged a message to another height (scene y)
     void messageDragged(int connectorId, int y);
+    // The user moved or added/cleared bendpoints on a connector
+    void routeModified(int connectorId, const std::string& beforePath, const std::string& beforeGeometry,
+                       const std::string& afterPath, const std::string& afterGeometry);
 
 protected:
     void mousePressEvent(QGraphicsSceneMouseEvent* event) override;
@@ -72,7 +76,16 @@ private:
     QPolygonF m_endArrow;
     QPolygonF m_diamond;
     std::vector<QPointF> m_points;
+    std::vector<QPointF> m_waypoints; // interior bendpoints in scene coords
     double m_dragOffset{0.0}; // vertical preview while a message is dragged
     double m_pressY{0.0};
     bool m_draggingMessage{false};
+    int m_draggingWaypoint{-1};
+    bool m_waypointMoved{false};
+    std::string m_dragBeforePath;
+    std::string m_dragBeforeGeometry;
+
+    static std::string serializeWaypoints(const std::vector<QPointF>& waypoints);
+    int waypointAt(const QPointF& scenePos, double radius = 12.0) const;
+    int segmentAt(const QPointF& scenePos) const;
 };

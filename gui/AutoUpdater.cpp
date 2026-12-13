@@ -30,7 +30,7 @@
 #include <QVersionNumber>
 
 #ifndef ONLYARCHITECT_VERSION
-#define ONLYARCHITECT_VERSION "1.0.6"
+#define ONLYARCHITECT_VERSION "1.0.7"
 #endif
 
 namespace ea::gui {
@@ -379,10 +379,13 @@ void AutoUpdater::showUpdateDialog(const updater::ReleaseInfo& info) {
 
     auto* btnRow = new QHBoxLayout();
     auto* skipBtn = new QPushButton(QStringLiteral("Omitir esta versión"), dlg);
+    skipBtn->setAutoDefault(false);
     auto* laterBtn = new QPushButton(QStringLiteral("Más tarde"), dlg);
+    laterBtn->setAutoDefault(false);
     auto* updateBtn = new QPushButton(canAutoInstall ? QStringLiteral("Actualizar ahora")
                                                      : QStringLiteral("Abrir descarga en GitHub"),
                                       dlg);
+    updateBtn->setAutoDefault(true);
     updateBtn->setDefault(true);
     setThemedStyleSheet(updateBtn,
                         "QPushButton { background: @primary; color: @onPrimary; font-weight: 600; "

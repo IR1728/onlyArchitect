@@ -4,7 +4,7 @@
 #include "ThemeManager.hpp"
 
 #ifndef ONLYARCHITECT_VERSION
-#define ONLYARCHITECT_VERSION "1.0.6"
+#define ONLYARCHITECT_VERSION "1.0.7"
 #endif
 
 int main(int argc, char* argv[]) {

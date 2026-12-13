@@ -33,8 +33,10 @@ bool Repository::OpenFile(const std::string& file_path) {
         m_last_error = "Failed to open repository database (not a valid SQLite .qea file): " + db_path +
                        "\nTo bring in an XMI model, open or create a .qea repository and use Import XMI.";
         m_connection_string.clear();
+        m_working_db_path.clear();
         return false;
     }
+    m_working_db_path = db_path;
 
     auto roots = m_storage->LoadRootPackages();
     m_models.Clear();
@@ -51,6 +53,7 @@ void Repository::CloseFile() {
     }
     m_models.Clear();
     m_connection_string.clear();
+    m_working_db_path.clear();
 }
 
 bool Repository::IsOpen() const noexcept {
@@ -383,7 +386,11 @@ RepositoryCounts Repository::GetCounts() {
 }
 
 std::string Repository::GetLibraryVersion() const {
-    return "1.0.5";
+#ifdef ONLYARCHITECT_VERSION
+    return ONLYARCHITECT_VERSION;
+#else
+    return "1.0.8";
+#endif
 }
 
 } // namespace ea

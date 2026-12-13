@@ -58,15 +58,17 @@ void paintLifeline(QPainter* p, const QRectF& rect, const QString& title, Lifeli
     const double hh = std::min(headHeight(head), rect.height());
     const double cx = rect.center().x();
     QFont f = ea::gui::M3Typography::titleSmall();
+    f.setBold(true);
     const QFontMetricsF fm(f);
     double textWidth = 0;
-    for (const auto& line : title.split('\n')) textWidth = std::max(textWidth, fm.horizontalAdvance(line));
-    // the head grows around the lifeline when the title is wider than the symbol (narrow EA lifelines)
-    const double headWidth = std::max(rect.width(), textWidth + 12);
-    const QRectF headRect(cx - headWidth / 2, rect.top(), headWidth, hh);
+    const QString displayTitle = title.trimmed().isEmpty() ? QStringLiteral("Lifeline") : title.trimmed();
+    for (const auto& line : displayTitle.split('\n')) textWidth = std::max(textWidth, fm.horizontalAdvance(line));
+    // Ensure lifeline header box is always wide enough so the full name is clearly visible
+    const double headWidth = std::clamp(std::max(rect.width(), textWidth + 24.0), 96.0, 260.0);
+    const QRectF headRect(cx - headWidth / 2.0, rect.top(), headWidth, hh);
 
     // Dashed lifeline from the head to the bottom of the symbol
-    p->setPen(QPen(selected ? accentColor() : lifelineColor(), 1.2, Qt::DashLine));
+    p->setPen(QPen(selected ? accentColor() : lifelineColor(), 1.4, Qt::DashLine));
     p->drawLine(QPointF(cx, headRect.bottom()), QPointF(cx, rect.bottom()));
 
     // Execution specifications, nested ones shifted to the right
@@ -76,22 +78,30 @@ void paintLifeline(QPainter* p, const QRectF& rect, const QString& title, Lifeli
         const double top = std::max(a.top, headRect.bottom());
         const double bottom = std::min(a.bottom, rect.bottom());
         if (bottom <= top) continue;
-        const double x = cx - ActivationWidth / 2 + a.depth * ActivationNestOffset;
+        const double x = cx - ActivationWidth / 2.0 + a.depth * ActivationNestOffset;
         p->drawRect(QRectF(x, top, ActivationWidth, bottom - top));
     }
 
     p->setFont(f);
     if (head == LifelineHead::Actor) {
         drawStickFigure(p, QPointF(cx, headRect.top() + 2));
+        const QRectF labelRect(headRect.left(), headRect.top() + 47, headRect.width(), 28);
+        p->setPen(Qt::NoPen);
+        p->setBrush(ea::gui::withAlpha(ea::gui::m3().surfaceLowest, 200));
+        p->drawRoundedRect(labelRect.adjusted(4, 1, -4, -1), 4, 4);
         p->setPen(textColor());
-        p->drawText(QRectF(headRect.left(), headRect.top() + 48, headRect.width(), 20), Qt::AlignCenter, title);
+        p->drawText(labelRect, Qt::AlignCenter | Qt::TextWordWrap, displayTitle);
         return;
     }
-    p->setPen(borderPen(selected));
-    p->setBrush(bodyColor());
-    p->drawRoundedRect(headRect, 4, 4);
+    p->setPen(QPen(selected ? accentColor() : ea::gui::m3().primary, selected ? 2.2 : 1.4));
+    p->setBrush(ea::gui::m3().surfaceHigh);
+    p->drawRoundedRect(headRect, 8, 8);
+    // UML 2.5.1 lifeline instance names are underlined inside the head box
+    QFont headFont = f;
+    headFont.setUnderline(true);
+    p->setFont(headFont);
     p->setPen(textColor());
-    p->drawText(headRect.adjusted(4, 2, -4, -2), Qt::AlignCenter, title);
+    p->drawText(headRect.adjusted(6, 3, -6, -3), Qt::AlignCenter | Qt::TextWordWrap, displayTitle);
 }
 
 void paintCombinedFragment(QPainter* p, const QRectF& rect, const QString& op, const QString& guard, bool selected) {

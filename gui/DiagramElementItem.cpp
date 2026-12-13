@@ -55,6 +55,9 @@ void DiagramElementItem::updateZOrder() {
         setZValue(-200.0 - seq * 0.01);
     } else if (elemType == ea::ObjectType::Boundary) {
         setZValue(-150.0 - seq * 0.01);
+    } else if ((elemType == ea::ObjectType::Node || elemType == ea::ObjectType::Device ||
+                elemType == ea::ObjectType::ExecutionEnvironment) && m_isContainer) {
+        setZValue(-100.0 - seq * 0.01);
     } else if (elemType == ea::ObjectType::Package && (m_isContainer || (m_rect.width() >= 260 && m_rect.height() >= 180))) {
         setZValue(-80.0 - seq * 0.01);
     } else if (elemType == ea::ObjectType::Activity && m_isContainer) {
@@ -81,8 +84,8 @@ int DiagramElementItem::getElementId() const {
 
 QRectF DiagramElementItem::boundingRect() const {
     // a lifeline head may be wider than the symbol (long titles on narrow EA lifelines)
-    constexpr double LifelineHeadOverflow = 60.0;
-    if (m_style == SymbolStyle::Lifeline) return m_rect.adjusted(-LifelineHeadOverflow, -6, LifelineHeadOverflow, 10);
+    constexpr double LifelineHeadOverflow = 95.0;
+    if (m_style == SymbolStyle::Lifeline) return m_rect.adjusted(-LifelineHeadOverflow, -8, LifelineHeadOverflow, 14);
     if (m_elem) {
         const auto t = m_elem->GetType();
         if (t == ea::ObjectType::Actor) {
@@ -204,10 +207,17 @@ void DiagramElementItem::updateCoordinatesFromScene() {
 }
 
 QVariant DiagramElementItem::itemChange(GraphicsItemChange change, const QVariant& value) {
-    if (change == ItemPositionChange && m_userMoving && snapping()) {
-        const QPointF p = value.toPointF();
-        const auto [x, y] = ea::editor::snap_position(p.x(), p.y());
-        return QPointF(x, y);
+    if (change == ItemPositionChange && m_userMoving) {
+        QPointF p = value.toPointF();
+        if (snapping()) {
+            const auto [x, y] = ea::editor::snap_position(p.x(), p.y());
+            p = QPointF(x, y);
+        }
+        // Lifelines stay horizontally aligned along the top sequence row while dragging (hold Shift to move Y freely)
+        if (m_style == SymbolStyle::Lifeline && !(QApplication::keyboardModifiers() & Qt::ShiftModifier)) {
+            p.setY(pos().y());
+        }
+        return p;
     }
     if (change == ItemPositionHasChanged) {
         updateCoordinatesFromScene();
@@ -298,6 +308,7 @@ void DiagramElementItem::mouseDoubleClickEvent(QGraphicsSceneMouseEvent* event) 
 void DiagramElementItem::contextMenuEvent(QGraphicsSceneContextMenuEvent* event) {
     QMenu menu;
     auto editAct = menu.addAction(ea::gui::M3Icons::icon("edit"), "Editar elemento...");
+    auto renameAct = menu.addAction(ea::gui::M3Icons::icon("drive_file_rename_outline"), "Renombrar (F2)...");
     QAction* refineAct = nullptr;
     QAction* addAttrAct = nullptr;
     QAction* addMethAct = nullptr;
@@ -315,11 +326,14 @@ void DiagramElementItem::contextMenuEvent(QGraphicsSceneContextMenuEvent* event)
         addMethAct = menu.addAction(ea::gui::M3Icons::icon("add"), "Añadir operación / método...");
     }
     menu.addSeparator();
-    auto removeAct = menu.addAction(ea::gui::M3Icons::icon("delete"), "Quitar del diagrama");
+    auto removeAct = menu.addAction(ea::gui::M3Icons::icon("visibility_off"), "Quitar solo del diagrama");
+    auto deleteModelAct = menu.addAction(ea::gui::M3Icons::icon("delete_forever"), "Eliminar del modelo permanentemente...");
 
     auto selectedAct = menu.exec(event->screenPos());
     if (selectedAct == editAct) {
         if (m_elem) emit editRequested(getElementId());
+    } else if (selectedAct == renameAct) {
+        if (m_elem) emit renameRequested(getElementId());
     } else if (refineAct && selectedAct == refineAct) {
         if (m_elem) emit refineToSequenceRequested(getElementId());
     } else if (addAttrAct && selectedAct == addAttrAct) {
@@ -328,6 +342,8 @@ void DiagramElementItem::contextMenuEvent(QGraphicsSceneContextMenuEvent* event)
         if (m_elem) emit addOperationRequested(getElementId());
     } else if (selectedAct == removeAct) {
         emit removeRequested(getElementId());
+    } else if (selectedAct == deleteModelAct) {
+        emit deleteFromModelRequested(getElementId());
     }
 }
 
@@ -418,6 +434,8 @@ uml_symbols::SymbolContent DiagramElementItem::symbolContent() const {
     c.name = QString::fromStdString(m_elem->GetName());
     c.stereotype = QString::fromStdString(m_elem->GetStereotype());
     if (c.type == ea::ObjectType::Interface && c.stereotype.isEmpty()) c.stereotype = QStringLiteral("interface");
+    else if (c.type == ea::ObjectType::Enumeration && c.stereotype.isEmpty()) c.stereotype = QStringLiteral("enumeration");
+    else if (c.type == ea::ObjectType::Requirement && c.stereotype.isEmpty()) c.stereotype = QStringLiteral("requirement");
     if (c.type == ea::ObjectType::Note) {
         c.notes = QString::fromStdString(m_elem->GetNotes());
         return c;

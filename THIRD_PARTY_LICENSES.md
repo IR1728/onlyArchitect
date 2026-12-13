@@ -39,6 +39,12 @@ onlyArchitect dynamically links against or bundles the following open-source lib
 * **Source Code:** <https://github.com/mdbtools/mdbtools> (Release installers bundle binaries built in CI from upstream tag `v1.0.1`: <https://github.com/mdbtools/mdbtools/releases/tag/v1.0.1>)
 * **Notice:** No precompiled binaries are stored in this Git repository. Release installers (Windows Setup/Portable, macOS `.dmg`, Linux `.AppImage`) bundle `mdb-schema`, `mdb-tables`, and `mdb-export` built from official upstream sources as external command-line utilities for migrating legacy Microsoft Access repositories (`.eap` / `.eapx`) into SQLite `.qea`.
 
+### 6. Jackcess & Apache Commons (`eapx-writer`, direct `.eap` / `.eapx` round-trip write-back)
+* **Components:** Health Market Science Jackcess (`4.0.8`), Apache Commons Lang (`3.17.0`), Apache Commons Logging (`1.3.4`), compiled to a standalone native binary in CI via GraalVM Community Edition (`native-image`).
+* **License:** Apache License, Version 2.0 (`Apache-2.0`) — compatible with `GPL-3.0-or-later`.
+* **Source Code:** <https://jackcess.sourceforge.io/>, <https://commons.apache.org/proper/commons-lang/>, <https://commons.apache.org/proper/commons-logging/>
+* **Notice:** Used strictly for clean-room interoperability to update user-owned `.eap` / `.eapx` files in-place without bundling any proprietary database templates or schemas.
+
 ---
 
 ## Trademark & Independence Disclaimer

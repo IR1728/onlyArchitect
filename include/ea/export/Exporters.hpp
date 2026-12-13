@@ -15,6 +15,12 @@ public:
     static bool ExportDiagramToFile(const Diagram& diagram, Repository& repo, const std::string& path);
 };
 
+class MermaidExporter {
+public:
+    static std::string ExportDiagram(const Diagram& diagram, Repository& repo);
+    static bool ExportDiagramToFile(const Diagram& diagram, Repository& repo, const std::string& path);
+};
+
 class JSONExporter {
 public:
     static std::string ExportDiagram(const Diagram& diagram, Repository& repo);

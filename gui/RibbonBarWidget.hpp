@@ -103,6 +103,7 @@ signals:
     void exportSvgClicked();
     void exportPngClicked();
     void exportTikzClicked();
+    void exportMermaidClicked();
     void exportPlantUmlClicked();
     void importPlantUmlClicked();
     void exportJsonClicked();

@@ -55,7 +55,11 @@ void ThemeManager::loadFromSettings() {
 }
 
 bool ThemeManager::systemPrefersLight() const {
+#if QT_VERSION >= QT_VERSION_CHECK(6, 5, 0)
     return QGuiApplication::styleHints()->colorScheme() == Qt::ColorScheme::Light;
+#else
+    return false;
+#endif
 }
 
 bool ThemeManager::isLight() const {
@@ -90,9 +94,11 @@ void ThemeManager::toggle() {
 void ThemeManager::watchSystemScheme() {
     if (m_watching) return;
     m_watching = true;
+#if QT_VERSION >= QT_VERSION_CHECK(6, 5, 0)
     connect(QGuiApplication::styleHints(), &QStyleHints::colorSchemeChanged, this, [this](Qt::ColorScheme) {
         if (m_mode == ThemeMode::System && m_applied) apply();
     });
+#endif
 }
 
 void ThemeManager::apply() {
