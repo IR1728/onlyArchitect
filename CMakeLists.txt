@@ -1,7 +1,13 @@
 cmake_minimum_required(VERSION 3.20)
 project(onlyArchitect VERSION 1.0.8 LANGUAGES CXX)
 
-set(ONLYARCHITECT_VERSION "${PROJECT_VERSION}" CACHE STRING "Application release version string")
+# Release builds pass -DONLYARCHITECT_VERSION=x.y.z; otherwise follow project(VERSION). Caching the
+# project version itself would freeze it in existing build dirs and the updater would offer the
+# version you are already running.
+set(ONLYARCHITECT_VERSION "" CACHE STRING "Application release version string (empty: project() version)")
+if (NOT ONLYARCHITECT_VERSION)
+    set(ONLYARCHITECT_VERSION "${PROJECT_VERSION}")
+endif()
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
