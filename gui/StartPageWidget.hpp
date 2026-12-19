@@ -22,6 +22,7 @@ signals:
     void openProjectRequested(const QString& path);
     void openFileBrowseRequested();
     void newProjectRequested();
+    void templatesCatalogRequested();
     void manageProjectsRequested();
     void serverConnectionRequested();
 

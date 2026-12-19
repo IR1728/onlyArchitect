@@ -121,6 +121,9 @@ public:
     // Writes the diagram as editable LaTeX/TikZ (real \node/\draw text); false if it cannot be written
     bool exportToTikzEditable(const QString& filePath);
     bool exportToMermaid(const QString& filePath);
+    QImage renderToImage(qreal scale = 2.0);
+    bool copyToClipboard();
+    bool exportToPdf(const QString& filePath);
     void exportToPng(const QString& filePath);
     void setShowCanvasTitle(bool show);
     bool showCanvasTitle() const { return m_showCanvasTitle; }

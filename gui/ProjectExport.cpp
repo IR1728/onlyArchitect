@@ -1,4 +1,5 @@
 #include "ProjectExport.hpp"
+#include <QDir>
 #include <QFileInfo>
 #include <QPageLayout>
 #include <QPageSize>
@@ -100,6 +101,14 @@ std::string inlineSvg(const QByteArray& svg, int diagramIndex) {
     return markup.toStdString();
 }
 
+QString safePngBaseName(const std::string& title) {
+    QString name = QString::fromStdString(title).trimmed();
+    static const QRegularExpression kInvalid(QStringLiteral(R"re([\\/:*?"<>|\s]+)re"));
+    name.replace(kInvalid, QStringLiteral("_"));
+    name.remove(QRegularExpression(QStringLiteral(R"re(^_+|_+$)re")));
+    return name.isEmpty() ? QStringLiteral("diagrama") : name;
+}
+
 } // namespace
 
 QString projectName(Repository& repo) {
@@ -127,28 +136,44 @@ ProjectExportReport exportProject(Repository& repo, const ProjectExportOptions& 
     std::vector<Rendered> rendered;
     rendered.reserve(targets.size()); // one per diagram, known up front
     TikzGlyphTable glyphs; // each glyph outline written once for the whole document
+    QString pngDirPath;
+    if (options.alsoExportPngFolder) {
+        const QFileInfo outInfo(options.filePath);
+        pngDirPath = outInfo.absoluteDir().filePath(outInfo.completeBaseName() + "_PNG");
+        if (!QDir().mkpath(pngDirPath)) pngDirPath.clear();
+    }
 
     for (size_t i = 0; i < targets.size(); ++i) {
         const auto& target = targets[i];
         const auto diagram = repo.GetDiagramByID(target.diagramId);
         bool ok = false;
         if (diagram) {
+            const bool needView = (options.format == Format::Pdf || options.format == Format::Html ||
+                                   options.format == Format::TikZ || !pngDirPath.isEmpty());
+            std::unique_ptr<DiagramView> view;
+            if (needView) view = std::make_unique<DiagramView>(diagram, repo); // never shown
+
             if (options.format == Format::Pdf || options.format == Format::Html || options.format == Format::TikZ) {
-                DiagramView view(diagram, repo); // never shown: draws the canvas the user would see
                 if (pdf) {
-                    pdf->add(view);
+                    pdf->add(*view);
                     ok = true;
                 } else if (options.format == Format::TikZ) {
-                    rendered.push_back({target, view.tikzPicture(glyphs)});
+                    rendered.push_back({target, view->tikzPicture(glyphs)});
                     ok = true;
                 } else {
-                    std::string svg = inlineSvg(view.svgMarkup(), static_cast<int>(i));
+                    std::string svg = inlineSvg(view->svgMarkup(), static_cast<int>(i));
                     ok = !svg.empty();
                     if (ok) rendered.push_back({target, std::move(svg)});
                 }
             } else {
                 rendered.push_back({target, renderText(repo, *diagram, options.format)});
                 ok = true;
+            }
+            if (view && !pngDirPath.isEmpty()) {
+                const QString pngName = QString("%1_%2.png")
+                                            .arg(static_cast<int>(i) + 1, 2, 10, QLatin1Char('0'))
+                                            .arg(safePngBaseName(target.title));
+                view->exportToPng(QDir(pngDirPath).filePath(pngName));
             }
         }
         if (ok) ++report.exported;
@@ -171,7 +196,16 @@ ProjectExportReport exportProject(Repository& repo, const ProjectExportOptions& 
         ok = file.write(bytes) == bytes.size();
     }
     report.written = ok && report.exported > 0 && file.commit();
+    if (report.written && !pngDirPath.isEmpty()) report.pngFolderPath = pngDirPath;
     return report;
+}
+
+QString safePngBaseName(const std::string& title) {
+    QString name = QString::fromStdString(title).trimmed();
+    static const QRegularExpression kInvalid(QStringLiteral(R"re([\\/:*?"<>|\s]+)re"));
+    name.replace(kInvalid, QStringLiteral("_"));
+    name.remove(QRegularExpression(QStringLiteral(R"re(^_+|_+$)re")));
+    return name.isEmpty() ? QStringLiteral("diagrama") : name;
 }
 
 } // namespace ea::gui

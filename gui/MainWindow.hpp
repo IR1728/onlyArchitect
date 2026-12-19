@@ -59,7 +59,7 @@ public:
 
     // Creates an empty diagram of a UML kind (see ea::uml_diagram_kinds()) in a package,
     // shows it in the Model Explorer and opens it in a new tab. Returns its ID, or 0 on failure.
-    int createDiagram(int packageId, const QString& name, const QString& kindKey);
+    int createDiagram(int packageId, const QString& name, const QString& kindKey, const QString& templateId = QString());
     // Refines a Use Case element into a linked Sequence Diagram pre-populated with its Actors + System Controller.
     int refineUseCaseToSequence(int useCaseElementId);
     // XMI interchange of a package (guiaSecuencia: export/import XMI). Results go to the status bar;
@@ -89,6 +89,8 @@ private slots:
     void onExportTikzTriggered();
     void onExportMermaidTriggered();
     void onExportPngTriggered();
+    void onExportPdfTriggered();
+    void onCopyDiagramImageTriggered();
     void onExportPlantUmlTriggered();
     void onExportProjectTriggered();
     void onExportJsonTriggered();
@@ -213,13 +215,10 @@ private:
     ea::gui::WorkspaceLayoutStore m_layoutStore;
     QByteArray m_baseDockState;
 
-    // Barra de estado estilo proto2.jpeg
+    // Barra de estado
     QLabel* m_statusLabel{nullptr};
-    QLabel* m_perspectivesStatusLabel{nullptr};
+    QLabel* m_zoomPercentLabel{nullptr};
     QSlider* m_zoomSlider{nullptr};
-    QLabel* m_capLockLabel{nullptr};
-    QLabel* m_numLockLabel{nullptr};
-    QLabel* m_scrlLockLabel{nullptr};
     QToolButton* m_cloudButton{nullptr};
 
     // Colaboración LAN / VPN

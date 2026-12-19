@@ -3,6 +3,7 @@
 #include <QDialog>
 #include "ProjectExport.hpp"
 
+class QCheckBox;
 class QComboBox;
 class QLabel;
 class QLineEdit;
@@ -22,6 +23,7 @@ private:
 
     QComboBox* m_format{nullptr};
     QLineEdit* m_file{nullptr};
+    QCheckBox* m_pngFolderCheck{nullptr};
     QLabel* m_summary{nullptr};
     QPushButton* m_exportBtn{nullptr};
     int m_diagramCount{0};

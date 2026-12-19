@@ -36,8 +36,16 @@ class RibbonBarWidget : public QWidget {
     Q_OBJECT
 public:
     enum TabIndex {
-        TabStart = 0, TabDesign, TabLayout, TabDevelop, TabSimulate,
-        TabExecute, TabConstruct, TabSpecialize, TabPublish, TabSettings
+        TabStart = 0,
+        TabDesign = 1,
+        TabPublish = 2,
+        TabTeam = 3,
+        TabTools = 4,
+        // Backward-compatible aliases
+        TabLayout = TabDesign,
+        TabDevelop = TabDesign,
+        TabSimulate = TabTools,
+        TabSettings = TabTools
     };
 
     explicit RibbonBarWidget(QWidget* parent = nullptr);
@@ -102,6 +110,8 @@ signals:
 
     void exportSvgClicked();
     void exportPngClicked();
+    void exportPdfClicked();
+    void copyImageClicked();
     void exportTikzClicked();
     void exportMermaidClicked();
     void exportPlantUmlClicked();
@@ -110,6 +120,8 @@ signals:
     void exportXmiClicked();
     void exportProjectClicked(); // every diagram of the project, one file each
     void importXmiClicked();
+    void autoFitClicked();
+    void migrateEapClicked();
 
 public slots:
     void setCurrentTab(int index);
@@ -118,12 +130,9 @@ private:
     void setupUi();
     QWidget* createInicioTab();
     QWidget* createDesignTab();
-    QWidget* createLayoutTab();
-    QWidget* createDevelopTab();
-    QWidget* createSimulationTab();
     QWidget* createPublishTab();
-    QWidget* createSettingsTab();
-    QWidget* createPlaceholderTab();
+    QWidget* createTeamTab();
+    QWidget* createToolsTab();
 
     QTabBar* m_ribbonTabBar{nullptr};
     QStackedWidget* m_ribbonStack{nullptr};

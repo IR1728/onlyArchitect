@@ -13,6 +13,10 @@
 #include "ea/core/Utils.hpp"
 #include "ea/diagram/ObjectStyle.hpp"
 #include <QColorDialog>
+#include <QClipboard>
+#include <QPageLayout>
+#include <QPageSize>
+#include <QPdfWriter>
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDialog>
@@ -1462,37 +1466,93 @@ void DiagramView::contextMenuEvent(QContextMenuEvent* event) {
         return;
     }
 
-    // Background diagram context menu
+    // Background diagram context menu (100% Spanish & contextual to diagram type)
     QMenu menu(this);
     auto undoAct = menu.addAction(QString("↶ Deshacer %1").arg(m_undoStack->undoText()));
     undoAct->setEnabled(m_undoStack->canUndo());
     auto redoAct = menu.addAction(QString("↷ Rehacer %1").arg(m_undoStack->redoText()));
     redoAct->setEnabled(m_undoStack->canRedo());
     menu.addSeparator();
-    auto addClassAct = menu.addAction(ea::gui::M3Icons::icon("view_agenda"), "Add Class");
-    auto addInterfaceAct = menu.addAction(ea::gui::M3Icons::icon("radio_button_unchecked"), "Add Interface");
-    auto addNoteAct = menu.addAction(ea::gui::M3Icons::icon("sticky_note_2"), "Add Note");
+
+    struct QuickAdd { QAction* action; ea::ObjectType type; QString defaultName; };
+    std::vector<QuickAdd> quickAdds;
+    auto addQuick = [&](const QString& icon, const QString& label, ea::ObjectType type, const QString& defaultName) {
+        quickAdds.push_back({menu.addAction(ea::gui::M3Icons::icon(icon), label), type, defaultName});
+    };
+
+    const ea::DiagramType dtype = m_diagram ? m_diagram->GetType() : ea::DiagramType::Logical;
+    switch (dtype) {
+        case ea::DiagramType::UseCase:
+            addQuick("person", "Agregar Actor", ea::ObjectType::Actor, "Actor");
+            addQuick("radio_button_unchecked", "Agregar Caso de Uso", ea::ObjectType::UseCase, "Caso de Uso");
+            addQuick("crop_square", "Agregar Frontera del sistema", ea::ObjectType::Boundary, "Sistema");
+            addQuick("sticky_note_2", "Agregar Nota", ea::ObjectType::Note, "Nota");
+            break;
+        case ea::DiagramType::Sequence:
+        case ea::DiagramType::Communication:
+            addQuick("view_column", "Agregar Línea de vida", ea::ObjectType::Lifeline, "Componente");
+            addQuick("person", "Agregar Actor", ea::ObjectType::Actor, "Actor");
+            addQuick("sticky_note_2", "Agregar Nota", ea::ObjectType::Note, "Nota");
+            break;
+        case ea::DiagramType::Activity:
+            addQuick("smart_button", "Agregar Acción", ea::ObjectType::Action, "Acción");
+            addQuick("diamond", "Agregar Decisión", ea::ObjectType::Decision, "¿Condición?");
+            addQuick("horizontal_rule", "Agregar Barra Fork", ea::ObjectType::ForkNode, "Fork");
+            addQuick("horizontal_rule", "Agregar Barra Join", ea::ObjectType::JoinNode, "Join");
+            addQuick("circle", "Agregar Nodo inicial", ea::ObjectType::InitialNode, "");
+            addQuick("adjust", "Agregar Nodo final", ea::ObjectType::FinalState, "");
+            addQuick("sticky_note_2", "Agregar Nota", ea::ObjectType::Note, "Nota");
+            break;
+        case ea::DiagramType::Statechart:
+            addQuick("rounded_corner", "Agregar Estado", ea::ObjectType::State, "Estado");
+            addQuick("circle", "Agregar Estado inicial", ea::ObjectType::InitialNode, "");
+            addQuick("adjust", "Agregar Estado final", ea::ObjectType::FinalState, "");
+            addQuick("sticky_note_2", "Agregar Nota", ea::ObjectType::Note, "Nota");
+            break;
+        case ea::DiagramType::Component:
+            addQuick("extension", "Agregar Componente", ea::ObjectType::Component, "Componente");
+            addQuick("radio_button_unchecked", "Agregar Interfaz", ea::ObjectType::Interface, "IInterfaz");
+            addQuick("description", "Agregar Artefacto", ea::ObjectType::Artifact, "Artefacto");
+            addQuick("sticky_note_2", "Agregar Nota", ea::ObjectType::Note, "Nota");
+            break;
+        case ea::DiagramType::Deployment:
+            addQuick("dns", "Agregar Nodo", ea::ObjectType::Node, "Servidor");
+            addQuick("devices", "Agregar Dispositivo", ea::ObjectType::Device, "Dispositivo");
+            addQuick("description", "Agregar Artefacto", ea::ObjectType::Artifact, "Artefacto");
+            addQuick("extension", "Agregar Componente", ea::ObjectType::Component, "Servicio");
+            addQuick("sticky_note_2", "Agregar Nota", ea::ObjectType::Note, "Nota");
+            break;
+        case ea::DiagramType::Package:
+            addQuick("folder", "Agregar Paquete", ea::ObjectType::Package, "Paquete");
+            addQuick("sticky_note_2", "Agregar Nota", ea::ObjectType::Note, "Nota");
+            break;
+        default:
+            addQuick("view_agenda", "Agregar Clase", ea::ObjectType::Class, "NuevaClase");
+            addQuick("radio_button_unchecked", "Agregar Interfaz", ea::ObjectType::Interface, "INuevaInterfaz");
+            addQuick("list_alt", "Agregar Enumeración", ea::ObjectType::Enumeration, "NuevaEnumeración");
+            addQuick("sticky_note_2", "Agregar Nota", ea::ObjectType::Note, "Nota");
+            break;
+    }
+
     menu.addSeparator();
-    auto linkAct = menu.addAction(ea::gui::M3Icons::icon("link"), "Link Elements Mode");
+    auto linkAct = menu.addAction(ea::gui::M3Icons::icon("link"), "Conectar elementos");
+    auto copyImgAct = menu.addAction(ea::gui::M3Icons::icon("content_copy"), "Copiar imagen al portapapeles (Ctrl+Shift+C)");
     menu.addSeparator();
-    auto autoFitAct = menu.addAction(ea::gui::M3Icons::icon("fit_screen"), "Ajustar tamaño ideal de cajas (Auto-Fit)");
-    auto autoLayoutAct = menu.addAction(ea::gui::M3Icons::icon("auto_awesome"), "Auto-Layout (Spring / Force-directed)");
+    auto autoFitAct = menu.addAction(ea::gui::M3Icons::icon("view_compact"), "Ajustar tamaño de cajas (Auto-Fit)");
+    auto autoLayoutAct = menu.addAction(ea::gui::M3Icons::icon("auto_awesome"), "Ordenar automáticamente (Auto-Layout)");
     auto toggleTitleAct = menu.addAction(m_showCanvasTitle ? "Ocultar título en el lienzo" : "Mostrar título en el lienzo");
-    auto saveAct = menu.addAction(ea::gui::M3Icons::icon("save"), "Save Diagram Layout");
+    auto saveAct = menu.addAction(ea::gui::M3Icons::icon("save"), "Guardar disposición");
 
     auto chosen = menu.exec(event->globalPos());
+    if (!chosen) return;
     if (chosen == undoAct) {
         m_undoStack->undo();
     } else if (chosen == redoAct) {
         m_undoStack->redo();
-    } else if (chosen == addClassAct) {
-        addNewElement(ea::ObjectType::Class, "NewClass");
-    } else if (chosen == addInterfaceAct) {
-        addNewElement(ea::ObjectType::Interface, "NewInterface");
-    } else if (chosen == addNoteAct) {
-        addNewElement(ea::ObjectType::Note, "Note");
     } else if (chosen == linkAct) {
         startLinkMode();
+    } else if (chosen == copyImgAct) {
+        copyToClipboard();
     } else if (chosen == autoFitAct) {
         autoFitElementSizes();
     } else if (chosen == toggleTitleAct) {
@@ -1501,6 +1561,13 @@ void DiagramView::contextMenuEvent(QContextMenuEvent* event) {
         applyAutoLayout();
     } else if (chosen == saveAct) {
         saveDiagramLayout();
+    } else {
+        for (const auto& qa : quickAdds) {
+            if (chosen == qa.action) {
+                addNewElement(qa.type, qa.defaultName);
+                break;
+            }
+        }
     }
 }
 
@@ -1804,11 +1871,9 @@ bool DiagramView::exportToMermaid(const QString& filePath) {
     return file.commit();
 }
 
-void DiagramView::exportToPng(const QString& filePath) {
-    if (!m_diagram || !m_scene) return;
+QImage DiagramView::renderToImage(qreal scale) {
+    if (!m_diagram || !m_scene) return {};
     const QSizeF size = exportSize();
-    // 2x HiDPI crisp export (capped at 8192 px on longest edge to avoid huge allocations)
-    qreal scale = 2.0;
     const qreal maxDim = std::max(size.width(), size.height());
     if (maxDim * scale > 8192.0) scale = 8192.0 / maxDim;
     const QSize pixelSize(std::max(1, static_cast<int>(std::ceil(size.width() * scale))),
@@ -1819,5 +1884,45 @@ void DiagramView::exportToPng(const QString& filePath) {
     painter.scale(scale, scale);
     paintExport(painter);
     painter.end();
-    image.save(filePath, "PNG");
+    return image;
+}
+
+bool DiagramView::copyToClipboard() {
+    const QImage image = renderToImage(2.0);
+    if (image.isNull()) return false;
+    if (QClipboard* cb = QGuiApplication::clipboard()) {
+        cb->setImage(image);
+        return true;
+    }
+    return false;
+}
+
+bool DiagramView::exportToPdf(const QString& filePath) {
+    if (!m_diagram || !m_scene) return false;
+    QSaveFile file(filePath);
+    if (!file.open(QIODevice::WriteOnly)) return false;
+
+    constexpr qreal PtPerPx = 0.75;    // 96 dpi canvas
+    constexpr qreal MaxSidePt = 14400; // PDF limit: 200 inches per side
+    const QSizeF size = exportSize();
+    const qreal scale = std::min({PtPerPx, MaxSidePt / std::max(1.0, size.width()),
+                                  MaxSidePt / std::max(1.0, size.height())});
+
+    QPdfWriter writer(&file);
+    writer.setResolution(72);
+    writer.setTitle(m_diagramName);
+    writer.setCreator(QStringLiteral("onlyArchitect Studio"));
+    writer.setPageLayout(QPageLayout(QPageSize(size * scale, QPageSize::Point),
+                                     QPageLayout::Portrait, QMarginsF()));
+    QPainter painter(&writer);
+    if (!painter.isActive()) return false;
+    painter.scale(scale, scale);
+    paintExport(painter);
+    if (!painter.end()) return false;
+    return file.commit();
+}
+
+void DiagramView::exportToPng(const QString& filePath) {
+    const QImage image = renderToImage(2.0);
+    if (!image.isNull()) image.save(filePath, "PNG");
 }
