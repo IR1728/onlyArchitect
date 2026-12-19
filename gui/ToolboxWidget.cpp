@@ -80,7 +80,7 @@ void ToolboxWidget::setupUi() {
     layout->addWidget(m_title);
 
     m_searchEdit = new QLineEdit(this);
-    m_searchEdit->setPlaceholderText("Search toolbox items...");
+    m_searchEdit->setPlaceholderText("Buscar elementos UML...");
     ea::gui::M3Icons::addSearchIcon(m_searchEdit);
     m_searchEdit->setClearButtonEnabled(true);
     ea::gui::setThemedStyleSheet(m_searchEdit,
@@ -115,7 +115,10 @@ void ToolboxWidget::setPalette(const ea::Palette& palette) {
 }
 
 void ToolboxWidget::populate() {
-    m_title->setText(QString("Toolbox · %1").arg(QString::fromStdString(m_palette.title)));
+    const QString title = (m_palette.title == "General" || m_palette.title.empty())
+                              ? QStringLiteral("General")
+                              : QString::fromStdString(m_palette.title);
+    m_title->setText(QString("Herramientas · %1").arg(title));
     m_tree->clear();
     for (size_t g = 0; g < m_palette.groups.size(); ++g) {
         const auto& group = m_palette.groups[g];

@@ -45,6 +45,7 @@
 #include <cmath>
 #include "ea/repository/EapxImporter.hpp"
 #include "ea/repository/EapxWriter.hpp"
+#include "ea/editor/ModelPatternService.hpp"
 
 namespace {
 
@@ -138,6 +139,9 @@ MainWindow::MainWindow(QWidget* parent)
     });
     connect(m_startPageWidget, &ea::gui::StartPageWidget::openFileBrowseRequested, this, &MainWindow::onOpenTriggered);
     connect(m_startPageWidget, &ea::gui::StartPageWidget::newProjectRequested, this, &MainWindow::onNewTriggered);
+    connect(m_startPageWidget, &ea::gui::StartPageWidget::templatesCatalogRequested, this, [this]() {
+        switchWorkspace(WorkspaceModelBuilder);
+    });
     connect(m_startPageWidget, &ea::gui::StartPageWidget::manageProjectsRequested, this, &MainWindow::onTransferEapToQeaTriggered);
     connect(m_startPageWidget, &ea::gui::StartPageWidget::serverConnectionRequested, this, &MainWindow::onServerConnectionTriggered);
 
@@ -263,8 +267,8 @@ void MainWindow::createRibbon() {
 }
 
 void MainWindow::createDocks() {
-    // 1. Left Dock: Browser (Project Browser)
-    m_browserDock = new QDockWidget("Browser", this);
+    // 1. Left Dock: Explorador
+    m_browserDock = new QDockWidget("Explorador", this);
     m_browserDock->setObjectName("BrowserDock");
     m_browserDock->setAllowedAreas(Qt::LeftDockWidgetArea | Qt::RightDockWidgetArea);
     m_treeWidget = new ModelTreeWidget(m_repo, this);
@@ -281,8 +285,8 @@ void MainWindow::createDocks() {
     connect(m_treeWidget, &ModelTreeWidget::renameDiagramRequested, this, &MainWindow::onRenameDiagramRequested);
     connect(m_treeWidget, &ModelTreeWidget::refineUseCaseRequested, this, &MainWindow::refineUseCaseToSequence);
 
-    // 2. Left Dock 2: Toolbox (Caja de herramientas de proto2.jpeg)
-    m_toolboxDock = new QDockWidget("Toolbox", this);
+    // 2. Left Dock 2: Herramientas (Toolbox UML)
+    m_toolboxDock = new QDockWidget("Herramientas", this);
     m_toolboxDock->setObjectName("ToolboxDock");
     m_toolboxDock->setAllowedAreas(Qt::LeftDockWidgetArea | Qt::RightDockWidgetArea);
     m_toolboxWidget = new ea::gui::ToolboxWidget(this);
@@ -295,24 +299,24 @@ void MainWindow::createDocks() {
 
     connect(m_toolboxWidget, &ea::gui::ToolboxWidget::toolActivated, this, &MainWindow::onToolActivated);
 
-    // 3. Right Dock Top: Properties
-    m_propertiesDock = new QDockWidget("Properties", this);
+    // 3. Right Dock Top: Propiedades
+    m_propertiesDock = new QDockWidget("Propiedades", this);
     m_propertiesDock->setObjectName("PropertiesDock");
     m_propertiesDock->setAllowedAreas(Qt::LeftDockWidgetArea | Qt::RightDockWidgetArea);
     m_propsWidget = new PropertiesWidget(m_repo, this);
     m_propertiesDock->setWidget(m_propsWidget);
     addDockWidget(Qt::RightDockWidgetArea, m_propertiesDock);
 
-    // 4. Right Dock Bottom: Notes (con formato WYSIWYG)
-    m_notesDock = new QDockWidget("Notes", this);
+    // 4. Right Dock Bottom: Notas (con formato WYSIWYG)
+    m_notesDock = new QDockWidget("Notas", this);
     m_notesDock->setObjectName("NotesDock");
     m_notesDock->setAllowedAreas(Qt::LeftDockWidgetArea | Qt::RightDockWidgetArea);
     m_notesWidget = new ea::gui::NotesWidget(m_repo, this);
     m_notesDock->setWidget(m_notesWidget);
     addDockWidget(Qt::RightDockWidgetArea, m_notesDock);
 
-    // 5. Bottom Dock: SQL Console
-    m_bottomDock = new QDockWidget("SQL Console & Output", this);
+    // 5. Bottom Dock: Consola SQL
+    m_bottomDock = new QDockWidget("Consola SQL", this);
     m_bottomDock->setObjectName("SqlConsoleDock");
     m_bottomDock->setAllowedAreas(Qt::BottomDockWidgetArea | Qt::TopDockWidgetArea);
     m_sqlWidget = new SqlConsoleWidget(m_repo, this);
@@ -322,8 +326,8 @@ void MainWindow::createDocks() {
 }
 
 void MainWindow::createAnalysisDocks() {
-    // Find in Project (Start > Explore > Search)
-    m_searchDock = new QDockWidget("Find in Project", this);
+    // Buscar en proyecto
+    m_searchDock = new QDockWidget("Buscar en proyecto", this);
     m_searchDock->setObjectName("FindInProjectDock");
     m_searchWidget = new ea::gui::ModelSearchWidget(m_repo, this);
     m_searchDock->setWidget(m_searchWidget);
@@ -331,15 +335,15 @@ void MainWindow::createAnalysisDocks() {
     connect(m_searchWidget, &ea::gui::ModelSearchWidget::elementDoubleClicked, this, &MainWindow::onElementSelected);
     connect(m_searchWidget, &ea::gui::ModelSearchWidget::diagramDoubleClicked, this, &MainWindow::onDiagramDoubleClicked);
 
-    // Relationship Matrix (Design > Package > Matrix)
-    m_matrixDock = new QDockWidget("Relationship Matrix", this);
+    // Matriz de relaciones
+    m_matrixDock = new QDockWidget("Matriz de relaciones", this);
     m_matrixDock->setObjectName("RelationshipMatrixDock");
     m_matrixWidget = new ea::gui::RelationshipMatrixWidget(m_repo, this);
     m_matrixDock->setWidget(m_matrixWidget);
     addDockWidget(Qt::BottomDockWidgetArea, m_matrixDock);
 
-    // Specification Manager (Design > Package > Specification View)
-    m_specDock = new QDockWidget("Specification Manager", this);
+    // Especificaciones
+    m_specDock = new QDockWidget("Especificaciones", this);
     m_specDock->setObjectName("SpecificationManagerDock");
     m_specWidget = new ea::gui::SpecificationManagerWidget(m_repo, this);
     m_specDock->setWidget(m_specWidget);
@@ -362,8 +366,8 @@ void MainWindow::createAnalysisDocks() {
     tabifyDockWidget(m_searchDock, m_matrixDock);
     tabifyDockWidget(m_matrixDock, m_specDock);
 
-    // Traceability / Relationships / Summary (Start > Explore > Traceability)
-    m_traceDock = new QDockWidget("Traceability", this);
+    // Trazabilidad
+    m_traceDock = new QDockWidget("Trazabilidad", this);
     m_traceDock->setObjectName("TraceabilityDock");
     m_traceDock->setAllowedAreas(Qt::LeftDockWidgetArea | Qt::RightDockWidgetArea);
     m_traceWidget = new ea::gui::FocusAndTraceabilityWidget(m_repo, this);
@@ -445,9 +449,21 @@ void MainWindow::connectRibbonCommands() {
 
     connect(m_ribbonBar, &Ribbon::exportSvgClicked, this, &MainWindow::onExportSvgTriggered);
     connect(m_ribbonBar, &Ribbon::exportPngClicked, this, &MainWindow::onExportPngTriggered);
+    connect(m_ribbonBar, &Ribbon::exportPdfClicked, this, &MainWindow::onExportPdfTriggered);
+    connect(m_ribbonBar, &Ribbon::copyImageClicked, this, &MainWindow::onCopyDiagramImageTriggered);
+    connect(m_ribbonBar, &Ribbon::autoFitClicked, this, [this]() {
+        if (auto view = currentDiagramView()) view->autoFitElementSizes();
+    });
+    connect(m_ribbonBar, &Ribbon::migrateEapClicked, this, &MainWindow::onTransferEapToQeaTriggered);
     connect(m_ribbonBar, &Ribbon::exportTikzClicked, this, &MainWindow::onExportTikzTriggered);
     connect(m_ribbonBar, &Ribbon::exportMermaidClicked, this, &MainWindow::onExportMermaidTriggered);
     connect(m_ribbonBar, &Ribbon::exportPlantUmlClicked, this, &MainWindow::onExportPlantUmlTriggered);
+
+    auto* copyImgAct = new QAction(tr("Copiar diagrama como imagen"), this);
+    copyImgAct->setShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_C));
+    copyImgAct->setShortcutContext(Qt::ApplicationShortcut);
+    connect(copyImgAct, &QAction::triggered, this, &MainWindow::onCopyDiagramImageTriggered);
+    addAction(copyImgAct);
     connect(m_ribbonBar, &Ribbon::exportJsonClicked, this, &MainWindow::onExportJsonTriggered);
     connect(m_ribbonBar, &Ribbon::exportXmiClicked, this, &MainWindow::onExportXmiTriggered);
     connect(m_ribbonBar, &Ribbon::exportProjectClicked, this, &MainWindow::onExportProjectTriggered);
@@ -594,8 +610,8 @@ void MainWindow::populateWorkspaceMenu() {
         menu->addAction(name, this, [this, name]() { applyWorkspaceLayout(name); });
     }
     menu->addSeparator();
-    menu->addAction("Workspace Layout...", this, &MainWindow::openWorkspaceLayoutDialog);
-    menu->addAction("Save Workspace...", this, &MainWindow::promptSaveWorkspace);
+    menu->addAction("Gestionar espacios...", this, &MainWindow::openWorkspaceLayoutDialog);
+    menu->addAction("Guardar espacio actual...", this, &MainWindow::promptSaveWorkspace);
 }
 
 void MainWindow::setupStatusBar() {
@@ -610,11 +626,7 @@ void MainWindow::setupStatusBar() {
     connect(bar, &QStatusBar::messageChanged, m_statusLabel,
             [label = m_statusLabel](const QString& message) { label->setVisible(message.isEmpty()); });
 
-    m_perspectivesStatusLabel = new QLabel("All Perspectives  ", this);
-    ea::gui::setThemedStyleSheet(m_perspectivesStatusLabel, "color: @onSurfaceVariant;");
-    bar->addPermanentWidget(m_perspectivesStatusLabel);
-
-    // Zoom slider
+    // Zoom controls with live percentage
     auto zoomMinus = new QLabel("—", this);
     ea::gui::setThemedStyleSheet(zoomMinus, "color: @onSurfaceDisabled; font-weight: bold;");
     bar->addPermanentWidget(zoomMinus);
@@ -625,26 +637,20 @@ void MainWindow::setupStatusBar() {
     m_zoomSlider->setFixedWidth(90);
     m_zoomSlider->setToolTip("Zoom (10 % – 400 %)");
     connect(m_zoomSlider, &QSlider::valueChanged, this, [this](int percent) {
+        if (m_zoomPercentLabel) m_zoomPercentLabel->setText(QString("%1%").arg(percent));
         if (auto view = currentDiagramView()) view->setZoom(percent / 100.0);
     });
     bar->addPermanentWidget(m_zoomSlider);
 
-    auto zoomPlus = new QLabel("+  ", this);
+    auto zoomPlus = new QLabel("+", this);
     ea::gui::setThemedStyleSheet(zoomPlus, "color: @onSurfaceDisabled; font-weight: bold;");
     bar->addPermanentWidget(zoomPlus);
 
-    // Badges de estado de teclado / nube como en proto2.jpeg
-    m_capLockLabel = new QLabel("CAP  ", this);
-    ea::gui::setThemedStyleSheet(m_capLockLabel, "color: @onSurfaceDisabled; font-size: 10px;");
-    bar->addPermanentWidget(m_capLockLabel);
-
-    m_numLockLabel = new QLabel("NUM  ", this);
-    ea::gui::setThemedStyleSheet(m_numLockLabel, "color: @primary; font-size: 10px; font-weight: bold;");
-    bar->addPermanentWidget(m_numLockLabel);
-
-    m_scrlLockLabel = new QLabel("SCRL  ", this);
-    ea::gui::setThemedStyleSheet(m_scrlLockLabel, "color: @onSurfaceDisabled; font-size: 10px;");
-    bar->addPermanentWidget(m_scrlLockLabel);
+    m_zoomPercentLabel = new QLabel("100%", this);
+    m_zoomPercentLabel->setMinimumWidth(38);
+    m_zoomPercentLabel->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+    ea::gui::setThemedStyleSheet(m_zoomPercentLabel, "color: @onSurfaceVariant; font-size: 10.5px; font-weight: 600; padding-right: 8px;");
+    bar->addPermanentWidget(m_zoomPercentLabel);
 
     m_cloudButton = new QToolButton(this);
     m_cloudButton->setText("LAN: OFFLINE");
@@ -896,6 +902,8 @@ void MainWindow::switchWorkspace(int index) {
 
     if (index == WorkspaceStartPage) {
         m_startPageWidget->refreshRecentProjects();
+    } else if (index == WorkspaceModelBuilder) {
+        m_modelBuilderWidget->refreshPackages();
     } else if (index == WorkspaceCodeGen) {
         m_codeGenWidget->refreshFromRepository();
     } else if (index == WorkspaceWhiteboard) {
@@ -1016,6 +1024,7 @@ bool MainWindow::openFileLinkedEapx(const QString& workingQeaPath, const QString
         m_specWidget->setPackage(m_repo.GetModels().GetAt(0)->GetPackageID());
     }
     if (m_collabWidget) m_collabWidget->setCurrentElement(0);
+    if (m_modelBuilderWidget) m_modelBuilderWidget->refreshPackages();
     if (m_plannerWidget) m_plannerWidget->refreshFromRepository();
     return true;
 }
@@ -1305,12 +1314,42 @@ void MainWindow::onExportMermaidTriggered() {
 void MainWindow::onExportPngTriggered() {
     auto view = currentDiagramView();
     if (!view) return;
-    const QString base = view->getDiagramName().isEmpty() ? QStringLiteral("diagram") : view->getDiagramName();
+    const QString base = view->getDiagramName().isEmpty() ? QStringLiteral("diagrama") : view->getDiagramName();
     QString path = QFileDialog::getSaveFileName(this, "Exportar a PNG", base + ".png", "PNG (*.png)");
     if (path.isEmpty()) return;
     if (!path.endsWith(".png", Qt::CaseInsensitive)) path += ".png";
     view->exportToPng(path);
     statusBar()->showMessage("Diagrama exportado a PNG: " + QFileInfo(path).fileName(), 4000);
+}
+
+void MainWindow::onExportPdfTriggered() {
+    auto view = currentDiagramView();
+    if (!view) {
+        statusBar()->showMessage("Abre un diagrama para exportarlo a PDF.", 3500);
+        return;
+    }
+    const QString base = view->getDiagramName().isEmpty() ? QStringLiteral("diagrama") : view->getDiagramName();
+    QString path = QFileDialog::getSaveFileName(this, "Exportar diagrama a PDF", base + ".pdf", "PDF (*.pdf)");
+    if (path.isEmpty()) return;
+    if (!path.endsWith(".pdf", Qt::CaseInsensitive)) path += ".pdf";
+    if (!view->exportToPdf(path)) {
+        showWarning("Exportar PDF", "No se pudo escribir " + path);
+        return;
+    }
+    statusBar()->showMessage("Diagrama exportado a PDF: " + QFileInfo(path).fileName(), 4500);
+}
+
+void MainWindow::onCopyDiagramImageTriggered() {
+    auto view = currentDiagramView();
+    if (!view) {
+        statusBar()->showMessage("Abre un diagrama para copiar su imagen.", 3000);
+        return;
+    }
+    if (view->copyToClipboard()) {
+        statusBar()->showMessage("Imagen del diagrama copiada al portapapeles (lista para pegar con Ctrl+V).", 4000);
+    } else {
+        showWarning("Copiar imagen", "No se pudo copiar la imagen del diagrama al portapapeles.");
+    }
 }
 
 void MainWindow::onExportPlantUmlTriggered() {
@@ -1354,13 +1393,18 @@ void MainWindow::onExportProjectTriggered() {
         return;
     }
     QString text = QString("%1 diagramas exportados en un archivo:\n%2").arg(report.exported).arg(options.filePath);
+    if (!report.pngFolderPath.isEmpty()) text += "\n\nCarpeta con PNG individuales:\n" + report.pngFolderPath;
     if (!report.failed.isEmpty()) text += "\n\nNo se pudieron incluir:\n• " + report.failed.join("\n• ");
     QMessageBox box(report.failed.isEmpty() ? QMessageBox::Information : QMessageBox::Warning, "Exportar proyecto", text,
                     QMessageBox::Close, this);
     auto* openBtn = box.addButton("Abrir archivo", QMessageBox::ActionRole);
     box.exec();
     if (box.clickedButton() == openBtn) QDesktopServices::openUrl(QUrl::fromLocalFile(options.filePath));
-    statusBar()->showMessage(QString("Proyecto exportado: %1").arg(QFileInfo(options.filePath).fileName()), 5000);
+    statusBar()->showMessage(
+        report.pngFolderPath.isEmpty()
+            ? QString("Proyecto exportado: %1").arg(QFileInfo(options.filePath).fileName())
+            : QString("Proyecto y PNGs exportados: %1").arg(QFileInfo(options.filePath).fileName()),
+        5000);
 }
 
 void MainWindow::onExportJsonTriggered() {
@@ -1551,7 +1595,7 @@ void MainWindow::onDiagramDoubleClicked(int diagramId) {
             if (view != currentDiagramView()) return;
             const QSignalBlocker block(m_zoomSlider); // the slider follows; it must not zoom back
             m_zoomSlider->setValue(percent);
-            statusBar()->showMessage(QString("Zoom %1 %").arg(percent), 1500);
+            if (m_zoomPercentLabel) m_zoomPercentLabel->setText(QString("%1%").arg(percent));
         });
         connect(view, &DiagramView::modelChanged, this, &MainWindow::onModelChanged);
         connect(view, &DiagramView::refineUseCaseRequested, this, &MainWindow::refineUseCaseToSequence);
@@ -1664,8 +1708,10 @@ void MainWindow::setupUndoRedo() {
         auto view = currentDiagramView();
         m_undoGroup->setActiveStack(activeUndoStack(view));
         if (view) {
+            const int percent = static_cast<int>(std::lround(view->zoom() * 100));
             const QSignalBlocker block(m_zoomSlider);
-            m_zoomSlider->setValue(static_cast<int>(std::lround(view->zoom() * 100)));
+            m_zoomSlider->setValue(percent);
+            if (m_zoomPercentLabel) m_zoomPercentLabel->setText(QString("%1%").arg(percent));
         }
         showPaletteFor(view);
     });
@@ -1700,10 +1746,10 @@ void MainWindow::onNewDiagramTriggered(int packageId) {
 
     NewDiagramDialog dlg(m_repo, packageId > 0 ? packageId : defaultPackageForNewDiagram(), this);
     if (dlg.exec() != QDialog::Accepted) return;
-    createDiagram(dlg.packageId(), dlg.diagramName(), dlg.kindKey());
+    createDiagram(dlg.packageId(), dlg.diagramName(), dlg.kindKey(), dlg.templateId());
 }
 
-int MainWindow::createDiagram(int packageId, const QString& name, const QString& kindKey) {
+int MainWindow::createDiagram(int packageId, const QString& name, const QString& kindKey, const QString& templateId) {
     const auto* kind = ea::find_uml_diagram_kind(kindKey.toStdString());
     if (!kind) return 0;
 
@@ -1712,6 +1758,13 @@ int MainWindow::createDiagram(int packageId, const QString& name, const QString&
         QMessageBox::warning(this, "Nuevo diagrama",
                              QString("No se pudo crear el diagrama:\n%1").arg(QString::fromStdString(m_repo.GetLastError())));
         return 0;
+    }
+    if (!templateId.isEmpty()) {
+        const auto tplRes = ea::editor::ModelPatternService::populateDiagram(
+            m_repo, *diagram, packageId, templateId.toStdString());
+        if (!tplRes.ok && !tplRes.error.empty()) {
+            showWarning("Plantilla inicial", QString::fromStdString(tplRes.error));
+        }
     }
     m_activePackageId = packageId;
     revealNewDiagram(*diagram, *kind);

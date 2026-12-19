@@ -128,6 +128,10 @@ void StartPageWidget::setupUi() {
         "note_add", m3().secondary, [this]() { emit newProjectRequested(); }));
 
     colOpen->addWidget(createFeatureCard(
+        bgWidget, "Explorar Plantillas UV", "Crea diagramas listos (Casos de Uso, MVC, Secuencia, SAD) en un clic",
+        "auto_awesome", m3().primary, [this]() { emit templatesCatalogRequested(); }));
+
+    colOpen->addWidget(createFeatureCard(
         bgWidget, "Multijugador (LAN / VPN)", "Hospeda un proyecto o únete en tiempo real con tu equipo",
         "dns", m3().success, [this]() { emit serverConnectionRequested(); }));
 

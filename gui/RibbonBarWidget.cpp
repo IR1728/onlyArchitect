@@ -171,17 +171,11 @@ void RibbonBarWidget::setupUi() {
     );
 
     QStringList tabs = {
-        "Inicio", "Diseño", "Maquetación", "Código", "Simulación",
-        "Ejecución", "Construcción", "Especialización", "Exportar", "Ajustes"
+        "Inicio", "Diagramar", "Exportar", "Equipo", "Herramientas"
     };
     for (const auto& t : tabs) {
         m_ribbonTabBar->addTab(t);
     }
-
-    // Hide empty unimplemented tabs from the visual bar so the user only sees real, working tools
-    m_ribbonTabBar->setTabVisible(TabExecute, false);
-    m_ribbonTabBar->setTabVisible(TabConstruct, false);
-    m_ribbonTabBar->setTabVisible(TabSpecialize, false);
 
     headerLayout->addWidget(m_ribbonTabBar, 1);
 
@@ -224,14 +218,9 @@ void RibbonBarWidget::setupUi() {
     // One scrollable page per tab so the ribbon adapts cleanly to any screen width (1024px..4K)
     m_ribbonStack->addWidget(wrapScrollableRibbonPage(createInicioTab(), m_ribbonStack));
     m_ribbonStack->addWidget(wrapScrollableRibbonPage(createDesignTab(), m_ribbonStack));
-    m_ribbonStack->addWidget(wrapScrollableRibbonPage(createLayoutTab(), m_ribbonStack));
-    m_ribbonStack->addWidget(wrapScrollableRibbonPage(createDevelopTab(), m_ribbonStack));
-    m_ribbonStack->addWidget(wrapScrollableRibbonPage(createSimulationTab(), m_ribbonStack));
-    m_ribbonStack->addWidget(wrapScrollableRibbonPage(createPlaceholderTab(), m_ribbonStack));
-    m_ribbonStack->addWidget(wrapScrollableRibbonPage(createPlaceholderTab(), m_ribbonStack));
-    m_ribbonStack->addWidget(wrapScrollableRibbonPage(createPlaceholderTab(), m_ribbonStack));
     m_ribbonStack->addWidget(wrapScrollableRibbonPage(createPublishTab(), m_ribbonStack));
-    m_ribbonStack->addWidget(wrapScrollableRibbonPage(createSettingsTab(), m_ribbonStack));
+    m_ribbonStack->addWidget(wrapScrollableRibbonPage(createTeamTab(), m_ribbonStack));
+    m_ribbonStack->addWidget(wrapScrollableRibbonPage(createToolsTab(), m_ribbonStack));
 
     topLayout->addWidget(m_ribbonStack);
 
@@ -284,55 +273,37 @@ QWidget* RibbonBarWidget::createInicioTab() {
     tabLayout->setContentsMargins(M3Spacing::Medium, M3Spacing::ExtraSmall, M3Spacing::Medium, M3Spacing::ExtraSmall);
     tabLayout->setSpacing(M3Spacing::Small);
 
-    // 1. Proyecto (las acciones básicas al frente y con iconos claros)
+    // 1. Proyecto
     auto grpProject = new RibbonGroupWidget("Proyecto", tabWidget);
     grpProject->addLargeButton("Abrir", "folder_open", [this]() { emit openFileClicked(); });
     grpProject->addLargeButton("Nuevo", "note_add", [this]() { emit newFileClicked(); });
     grpProject->addLargeButton("Guardar", "save", [this]() { emit saveFileClicked(); });
     grpProject->addSmallButton("Inicio", "home", [this]() { emit showStartPageClicked(); });
     grpProject->addSmallButton("Nuevo Diagrama", "schema", [this]() { emit newDiagramClicked(); });
-    grpProject->addSmallButton("Model Builder", "construction", [this]() { emit showModelBuilderClicked(); });
+    grpProject->addSmallButton("Plantillas", "auto_awesome", [this]() { emit showModelBuilderClicked(); });
     tabLayout->addWidget(grpProject);
 
-    // 2. Equipo y Colaboración en Tiempo Real (LAN/VPN + Chat + Bitácora/Review + Pizarra)
-    auto grpTeam = new RibbonGroupWidget("Equipo", tabWidget);
-    grpTeam->addLargeButton("LAN / VPN", "dns", [this]() { emit serverConnectionClicked(); });
-    grpTeam->addLargeButton("Chat", "chat", [this]() { emit showChatClicked(); });
-    grpTeam->addSmallButton("Bitácora", "book", [this]() { emit showJournalClicked(); });
-    grpTeam->addSmallButton("Discusión", "forum", [this]() { emit showDiscussClicked(); });
-    grpTeam->addSmallButton("Revisión", "rate_review", [this]() { emit showReviewClicked(); });
-    tabLayout->addWidget(grpTeam);
+    // 2. Edición rápida
+    auto grpEdit = new RibbonGroupWidget("Edición", tabWidget);
+    grpEdit->addLargeButton("Deshacer", "undo", [this]() { emit undoClicked(); });
+    grpEdit->addLargeButton("Rehacer", "redo", [this]() { emit redoClicked(); });
+    grpEdit->addSmallButton("Copiar imagen", "content_copy", [this]() { emit copyImageClicked(); });
+    grpEdit->addSmallButton("Buscar en proyecto", "search", [this]() { emit showSearchClicked(); });
+    tabLayout->addWidget(grpEdit);
 
-    // 3. Planificación (Kanban, Gantt, Calendario y Pizarra)
-    auto grpPlan = new RibbonGroupWidget("Planificación", tabWidget);
-    grpPlan->addLargeButton("Kanban", "view_kanban", [this]() { emit showKanbanClicked(); });
-    grpPlan->addSmallButton("Gantt", "view_timeline", [this]() { emit showGanttClicked(); });
-    grpPlan->addSmallButton("Calendario", "calendar_month", [this]() { emit showCalendarClicked(); });
-    grpPlan->addSmallButton("Pizarra", "draw", [this]() { emit showWhiteboardClicked(); });
-    tabLayout->addWidget(grpPlan);
-
-    // 4. Explorar el Modelo
-    auto grpExplore = new RibbonGroupWidget("Explorar", tabWidget);
-    grpExplore->addSmallButton("Find in Project", "search", [this]() { emit showSearchClicked(); });
-    grpExplore->addSmallButton("Traceability", "explore", [this]() { emit showTraceabilityClicked(); });
-    grpExplore->addSmallButton("Consola SQL", "database", [this]() { emit showSqlConsoleClicked(); });
-    tabLayout->addWidget(grpExplore);
-
-    // 5. Ventanas y Paneles
+    // 3. Ventanas y paneles
     auto grpWindows = new RibbonGroupWidget("Ventanas", tabWidget);
-    grpWindows->addLargeButton("Design", "dashboard", [this]() { emit windowSelectorRequested(0); });
-    grpWindows->addSmallButton("Properties", "description", [this]() { emit windowSelectorRequested(1); });
-    grpWindows->addSmallButton("Collaborate", "group", [this]() { emit windowSelectorRequested(2); });
+    grpWindows->addLargeButton("Diseño", "dashboard", [this]() { emit windowSelectorRequested(0); });
+    grpWindows->addSmallButton("Propiedades", "description", [this]() { emit windowSelectorRequested(1); });
+    grpWindows->addSmallButton("Herramientas", "home_repair_service", [this]() { emit showToolboxClicked(); });
     m_workspaceMenu = new QMenu(this);
-    grpWindows->addDropdownButton("Workspace", "grid_view", m_workspaceMenu);
+    grpWindows->addDropdownButton("Espacio de trabajo", "grid_view", m_workspaceMenu);
     tabLayout->addWidget(grpWindows);
 
-    // 6. Vista Rápida
+    // 4. Vista
     auto grpAppearance = new RibbonGroupWidget("Vista", tabWidget);
-    grpAppearance->addLargeButton("Tema", "palette", [this]() { emit visualStyleClicked(); });
-    grpAppearance->addSmallButton("Pantalla Completa", "fullscreen", [this]() { emit fullScreenClicked(); });
-    grpAppearance->addSmallButton("Actualizar", "system_update", [this]() { emit checkUpdatesClicked(); });
-    grpAppearance->addSmallButton("Acerca de", "help", [this]() { emit helpClicked(); });
+    grpAppearance->addSmallButton("Pantalla completa", "fullscreen", [this]() { emit fullScreenClicked(); });
+    grpAppearance->addSmallButton("Color de acento", "palette", [this]() { emit visualStyleClicked(); });
     tabLayout->addWidget(grpAppearance);
 
     tabLayout->addStretch();
@@ -345,82 +316,32 @@ QWidget* RibbonBarWidget::createDesignTab() {
     tabLayout->setContentsMargins(M3Spacing::Medium, M3Spacing::ExtraSmall, M3Spacing::Medium, M3Spacing::ExtraSmall);
     tabLayout->setSpacing(M3Spacing::Small);
 
-    auto grpEdit = new RibbonGroupWidget("Editar", tabWidget);
-    grpEdit->addSmallButton("Deshacer (Ctrl+Z)", "undo", [this]() { emit undoClicked(); });
-    grpEdit->addSmallButton("Rehacer (Ctrl+Y)", "redo", [this]() { emit redoClicked(); });
-    tabLayout->addWidget(grpEdit);
-
-    auto grpDiagram = new RibbonGroupWidget("Diagrama", tabWidget);
-    grpDiagram->addLargeButton("Nuevo Diagrama", "schema", [this]() { emit newDiagramClicked(); });
-    grpDiagram->addLargeButton("Toolbox", "home_repair_service", [this]() { emit showToolboxClicked(); });
-    grpDiagram->addLargeButton("Model Builder", "construction", [this]() { emit showModelBuilderClicked(); });
-    tabLayout->addWidget(grpDiagram);
-
-    auto grpElement = new RibbonGroupWidget("Agregar Elemento", tabWidget);
-    grpElement->addLargeButton("Clase", "view_agenda", [this]() { emit addClassClicked(); });
-    grpElement->addLargeButton("Componente", "extension", [this]() { emit addComponentClicked(); });
+    // 1. Elementos y relaciones
+    auto grpElement = new RibbonGroupWidget("Elementos", tabWidget);
+    grpElement->addLargeButton("Conectar", "link", [this]() { emit connectClicked(); });
+    grpElement->addSmallButton("Clase", "view_agenda", [this]() { emit addClassClicked(); });
     grpElement->addSmallButton("Interfaz", "radio_button_unchecked", [this]() { emit addInterfaceClicked(); });
+    grpElement->addSmallButton("Componente", "extension", [this]() { emit addComponentClicked(); });
     grpElement->addSmallButton("Nota", "sticky_note_2", [this]() { emit addNoteClicked(); });
-    grpElement->addSmallButton("Conectar", "link", [this]() { emit connectClicked(); });
+    grpElement->addSmallButton("Nuevo Diagrama", "schema", [this]() { emit newDiagramClicked(); });
+    grpElement->addSmallButton("Plantillas", "auto_awesome", [this]() { emit showModelBuilderClicked(); });
     tabLayout->addWidget(grpElement);
 
-    auto grpPackage = new RibbonGroupWidget("Análisis", tabWidget);
-    grpPackage->addLargeButton("Matrix", "grid_on", [this]() { emit showRelationshipMatrixClicked(); });
-    grpPackage->addLargeButton("Specification", "article", [this]() { emit showSpecificationClicked(); });
-    grpPackage->addLargeButton("Validar UML", "check_circle", [this]() { emit validateModelClicked(); });
-    tabLayout->addWidget(grpPackage);
+    // 2. Acomodo y Vista
+    auto grpLayout = new RibbonGroupWidget("Acomodo y Vista", tabWidget);
+    grpLayout->addLargeButton("Auto-Layout", "auto_awesome", [this]() { emit autoLayoutClicked(); });
+    grpLayout->addLargeButton("Ajustar vista", "fit_screen", [this]() { emit fitDiagramClicked(); });
+    grpLayout->addSmallButton("Auto-ajustar cajas", "view_compact", [this]() { emit autoFitClicked(); });
+    grpLayout->addSmallButton("Zoom +", "zoom_in", [this]() { emit zoomInClicked(); });
+    grpLayout->addSmallButton("Zoom −", "zoom_out", [this]() { emit zoomOutClicked(); });
+    grpLayout->addSmallButton("Zoom 100%", "search", [this]() { emit zoomResetClicked(); });
+    tabLayout->addWidget(grpLayout);
 
-    tabLayout->addStretch();
-    return tabWidget;
-}
-
-QWidget* RibbonBarWidget::createLayoutTab() {
-    auto tabWidget = new QWidget(this);
-    auto tabLayout = new QHBoxLayout(tabWidget);
-    tabLayout->setContentsMargins(M3Spacing::Medium, M3Spacing::ExtraSmall, M3Spacing::Medium, M3Spacing::ExtraSmall);
-    tabLayout->setSpacing(M3Spacing::Small);
-
-    auto grpDiagram = new RibbonGroupWidget("Zoom y Cámara", tabWidget);
-    grpDiagram->addLargeButton("Acercar", "zoom_in", [this]() { emit zoomInClicked(); });
-    grpDiagram->addLargeButton("Alejar", "zoom_out", [this]() { emit zoomOutClicked(); });
-    grpDiagram->addSmallButton("Zoom 100%", "search", [this]() { emit zoomResetClicked(); });
-    grpDiagram->addSmallButton("Ajustar a Pantalla", "fit_screen", [this]() { emit fitDiagramClicked(); });
-    tabLayout->addWidget(grpDiagram);
-
-    auto grpTools = new RibbonGroupWidget("Organizar", tabWidget);
-    grpTools->addLargeButton("Diagram Layout", "auto_awesome", [this]() { emit autoLayoutClicked(); });
-    tabLayout->addWidget(grpTools);
-
-    tabLayout->addStretch();
-    return tabWidget;
-}
-
-QWidget* RibbonBarWidget::createDevelopTab() {
-    auto tabWidget = new QWidget(this);
-    auto tabLayout = new QHBoxLayout(tabWidget);
-    tabLayout->setContentsMargins(M3Spacing::Medium, M3Spacing::ExtraSmall, M3Spacing::Medium, M3Spacing::ExtraSmall);
-    tabLayout->setSpacing(M3Spacing::Small);
-
-    auto grpSource = new RibbonGroupWidget("Código y Documentación", tabWidget);
-    grpSource->addLargeButton("Generar Código", "code", [this]() { emit generateCodeClicked(); });
-    tabLayout->addWidget(grpSource);
-
-    tabLayout->addStretch();
-    return tabWidget;
-}
-
-QWidget* RibbonBarWidget::createSimulationTab() {
-    auto tabWidget = new QWidget(this);
-    auto tabLayout = new QHBoxLayout(tabWidget);
-    tabLayout->setContentsMargins(M3Spacing::Medium, M3Spacing::ExtraSmall, M3Spacing::Medium, M3Spacing::ExtraSmall);
-    tabLayout->setSpacing(M3Spacing::Small);
-
-    auto grpSim = new RibbonGroupWidget("Simulación", tabWidget);
-    grpSim->addLargeButton("Iniciar", "play_arrow", [this]() { emit simulationStartClicked(); });
-    grpSim->addLargeButton("Paso", "skip_next", [this]() { emit simulationStepClicked(); });
-    grpSim->addLargeButton("Pausar", "pause", [this]() { emit simulationPauseClicked(); });
-    grpSim->addLargeButton("Detener", "stop", [this]() { emit simulationStopClicked(); });
-    tabLayout->addWidget(grpSim);
+    // 3. Calidad y Código
+    auto grpQuality = new RibbonGroupWidget("Calidad y Código", tabWidget);
+    grpQuality->addLargeButton("Validar UML", "check_circle", [this]() { emit validateModelClicked(); });
+    grpQuality->addLargeButton("Generar código", "code", [this]() { emit generateCodeClicked(); });
+    tabLayout->addWidget(grpQuality);
 
     tabLayout->addStretch();
     return tabWidget;
@@ -432,61 +353,90 @@ QWidget* RibbonBarWidget::createPublishTab() {
     tabLayout->setContentsMargins(M3Spacing::Medium, M3Spacing::ExtraSmall, M3Spacing::Medium, M3Spacing::ExtraSmall);
     tabLayout->setSpacing(M3Spacing::Small);
 
-    // The diagram on screen
-    auto grpDiagram = new RibbonGroupWidget("Diagrama actual", tabWidget);
-    grpDiagram->addLargeButton("SVG", "image", [this]() { emit exportSvgClicked(); });
-    grpDiagram->addLargeButton("PNG", "photo", [this]() { emit exportPngClicked(); });
-    grpDiagram->addLargeButton("TikZ", "functions", [this]() { emit exportTikzClicked(); });
-    grpDiagram->addLargeButton("Mermaid", "account_tree", [this]() { emit exportMermaidClicked(); });
-    grpDiagram->addLargeButton("PlantUML", "eco", [this]() { emit exportPlantUmlClicked(); });
-    tabLayout->addWidget(grpDiagram);
+    // 1. Entrega rápida
+    auto grpQuick = new RibbonGroupWidget("Entrega rápida", tabWidget);
+    grpQuick->addLargeButton("Copiar imagen", "content_copy", [this]() { emit copyImageClicked(); });
+    grpQuick->addLargeButton("PDF rápido", "picture_as_pdf", [this]() { emit exportPdfClicked(); });
+    grpQuick->addLargeButton("Exportar proyecto", "file_export", [this]() { emit exportProjectClicked(); });
+    tabLayout->addWidget(grpQuick);
 
-    // Every diagram / the whole model
-    auto grpProject = new RibbonGroupWidget("Proyecto completo", tabWidget);
-    grpProject->addLargeButton("Exportar proyecto", "file_export", [this]() { emit exportProjectClicked(); });
-    grpProject->addLargeButton("JSON", "data_object", [this]() { emit exportJsonClicked(); });
-    grpProject->addLargeButton("Exportar XMI", "upload_file", [this]() { emit exportXmiClicked(); });
-    tabLayout->addWidget(grpProject);
+    // 2. Imagen y LaTeX
+    auto grpImage = new RibbonGroupWidget("Imagen y LaTeX", tabWidget);
+    grpImage->addLargeButton("PNG", "photo", [this]() { emit exportPngClicked(); });
+    grpImage->addLargeButton("SVG", "image", [this]() { emit exportSvgClicked(); });
+    grpImage->addLargeButton("TikZ (LaTeX)", "functions", [this]() { emit exportTikzClicked(); });
+    tabLayout->addWidget(grpImage);
 
-    auto grpImport = new RibbonGroupWidget("Importar", tabWidget);
-    grpImport->addLargeButton("Importar PlantUML", "file_open", [this]() { emit importPlantUmlClicked(); });
-    grpImport->addLargeButton("Importar XMI", "download", [this]() { emit importXmiClicked(); });
-    tabLayout->addWidget(grpImport);
+    // 3. Texto e Intercambio
+    auto grpText = new RibbonGroupWidget("Texto e Intercambio", tabWidget);
+    grpText->addSmallButton("PlantUML", "eco", [this]() { emit exportPlantUmlClicked(); });
+    grpText->addSmallButton("Mermaid", "account_tree", [this]() { emit exportMermaidClicked(); });
+    grpText->addSmallButton("JSON", "data_object", [this]() { emit exportJsonClicked(); });
+    grpText->addSmallButton("Exportar XMI", "upload_file", [this]() { emit exportXmiClicked(); });
+    grpText->addSmallButton("Importar XMI", "download", [this]() { emit importXmiClicked(); });
+    grpText->addSmallButton("Importar PlantUML", "file_open", [this]() { emit importPlantUmlClicked(); });
+    tabLayout->addWidget(grpText);
 
     tabLayout->addStretch();
     return tabWidget;
 }
 
-QWidget* RibbonBarWidget::createSettingsTab() {
+QWidget* RibbonBarWidget::createTeamTab() {
     auto tabWidget = new QWidget(this);
     auto tabLayout = new QHBoxLayout(tabWidget);
     tabLayout->setContentsMargins(M3Spacing::Medium, M3Spacing::ExtraSmall, M3Spacing::Medium, M3Spacing::ExtraSmall);
     tabLayout->setSpacing(M3Spacing::Small);
 
-    auto grpLook = new RibbonGroupWidget("Apariencia", tabWidget);
-    grpLook->addLargeButton("Color / Tema", "palette", [this]() { emit visualStyleClicked(); });
-    grpLook->addDropdownButton("Modo claro / oscuro", "contrast", m_themeMenu);
-    grpLook->addLargeButton("Pantalla Completa", "fullscreen", [this]() { emit fullScreenClicked(); });
-    tabLayout->addWidget(grpLook);
+    // 1. Colaboración
+    auto grpCollab = new RibbonGroupWidget("Colaboración", tabWidget);
+    grpCollab->addLargeButton("LAN / VPN", "dns", [this]() { emit serverConnectionClicked(); });
+    grpCollab->addLargeButton("Chat", "chat", [this]() { emit showChatClicked(); });
+    grpCollab->addSmallButton("Bitácora", "book", [this]() { emit showJournalClicked(); });
+    grpCollab->addSmallButton("Discusión", "forum", [this]() { emit showDiscussClicked(); });
+    grpCollab->addSmallButton("Revisión", "rate_review", [this]() { emit showReviewClicked(); });
+    tabLayout->addWidget(grpCollab);
 
-    auto grpTools = new RibbonGroupWidget("Herramientas", tabWidget);
-    grpTools->addLargeButton("Multijugador", "dns", [this]() { emit serverConnectionClicked(); });
-    grpTools->addLargeButton("Consola SQL", "database", [this]() { emit showSqlConsoleClicked(); });
-    grpTools->addLargeButton("Actualizar", "system_update", [this]() { emit checkUpdatesClicked(); });
-    grpTools->addLargeButton("Acerca de", "help", [this]() { emit helpClicked(); });
-    tabLayout->addWidget(grpTools);
+    // 2. Planificación
+    auto grpPlan = new RibbonGroupWidget("Planificación", tabWidget);
+    grpPlan->addLargeButton("Kanban", "view_kanban", [this]() { emit showKanbanClicked(); });
+    grpPlan->addLargeButton("Pizarra", "draw", [this]() { emit showWhiteboardClicked(); });
+    grpPlan->addSmallButton("Gantt", "view_timeline", [this]() { emit showGanttClicked(); });
+    grpPlan->addSmallButton("Calendario", "calendar_month", [this]() { emit showCalendarClicked(); });
+    tabLayout->addWidget(grpPlan);
 
     tabLayout->addStretch();
     return tabWidget;
 }
 
-QWidget* RibbonBarWidget::createPlaceholderTab() {
+QWidget* RibbonBarWidget::createToolsTab() {
     auto tabWidget = new QWidget(this);
     auto tabLayout = new QHBoxLayout(tabWidget);
-    tabLayout->setContentsMargins(12, 4, 6, 4);
-    auto label = new QLabel("Esta cinta todavía no tiene funciones implementadas.", tabWidget);
-    ea::gui::setThemedStyleSheet(label, "color: @onSurfaceDisabled; font-size: 11px; font-style: italic;");
-    tabLayout->addWidget(label);
+    tabLayout->setContentsMargins(M3Spacing::Medium, M3Spacing::ExtraSmall, M3Spacing::Medium, M3Spacing::ExtraSmall);
+    tabLayout->setSpacing(M3Spacing::Small);
+
+    // 1. Análisis
+    auto grpAnalysis = new RibbonGroupWidget("Análisis", tabWidget);
+    grpAnalysis->addLargeButton("Trazabilidad", "explore", [this]() { emit showTraceabilityClicked(); });
+    grpAnalysis->addLargeButton("Matriz", "grid_on", [this]() { emit showRelationshipMatrixClicked(); });
+    grpAnalysis->addLargeButton("Especificaciones", "article", [this]() { emit showSpecificationClicked(); });
+    tabLayout->addWidget(grpAnalysis);
+
+    // 2. Simulación
+    auto grpSim = new RibbonGroupWidget("Simulación", tabWidget);
+    grpSim->addLargeButton("Simular", "play_arrow", [this]() { emit simulationStartClicked(); });
+    grpSim->addSmallButton("Paso", "skip_next", [this]() { emit simulationStepClicked(); });
+    grpSim->addSmallButton("Pausar", "pause", [this]() { emit simulationPauseClicked(); });
+    grpSim->addSmallButton("Detener", "stop", [this]() { emit simulationStopClicked(); });
+    tabLayout->addWidget(grpSim);
+
+    // 3. Utilidades
+    auto grpUtils = new RibbonGroupWidget("Utilidades", tabWidget);
+    grpUtils->addLargeButton("Migrar .eap/.eapx", "swap_horiz", [this]() { emit migrateEapClicked(); });
+    grpUtils->addLargeButton("Consola SQL", "database", [this]() { emit showSqlConsoleClicked(); });
+    grpUtils->addSmallButton("Buscar actualizaciones", "system_update", [this]() { emit checkUpdatesClicked(); });
+    grpUtils->addSmallButton("Acerca de", "help", [this]() { emit helpClicked(); });
+    tabLayout->addWidget(grpUtils);
+
     tabLayout->addStretch();
     return tabWidget;
 }

@@ -1,4 +1,5 @@
 #include "ProjectExportDialog.hpp"
+#include <QCheckBox>
 #include <QComboBox>
 #include <QDir>
 #include <QFileDialog>
@@ -60,6 +61,10 @@ ProjectExportDialog::ProjectExportDialog(Repository& repo, QWidget* parent)
     form->addRow("Archivo:", fileRow);
     root->addLayout(form);
 
+    m_pngFolderCheck = new QCheckBox("También guardar carpeta con PNG individuales (listo para Word / Eminus)", this);
+    m_pngFolderCheck->setChecked(false);
+    root->addWidget(m_pngFolderCheck);
+
     m_summary = new QLabel(this);
     setThemedStyleSheet(m_summary, "color: @onSurface; font-weight: 600;");
     root->addWidget(m_summary);
@@ -88,6 +93,7 @@ ProjectExportOptions ProjectExportDialog::options() const {
     ProjectExportOptions o;
     o.format = static_cast<project_export::Format>(m_format->currentData().toInt());
     o.filePath = m_file->text().trimmed();
+    o.alsoExportPngFolder = m_pngFolderCheck && m_pngFolderCheck->isChecked();
     return o;
 }
 

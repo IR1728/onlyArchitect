@@ -1,5 +1,6 @@
 #include "NewDiagramDialog.hpp"
 #include "ea/diagram/UmlDiagramKinds.hpp"
+#include "ea/editor/ModelPatternService.hpp"
 #include <QComboBox>
 #include <QDialogButtonBox>
 #include <QFormLayout>
@@ -50,6 +51,12 @@ NewDiagramDialog::NewDiagramDialog(ea::Repository& repo, int defaultPackageId, Q
     }
     layout->addWidget(m_kindList, 1);
 
+    auto* tplForm = new QFormLayout();
+    m_templateCombo = new QComboBox(this);
+    m_templateCombo->addItem("En blanco (lienzo vacío)", QString());
+    tplForm->addRow("Plantilla inicial:", m_templateCombo);
+    layout->addLayout(tplForm);
+
     m_buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, this);
     m_buttons->button(QDialogButtonBox::Ok)->setText("Crear");
     m_buttons->button(QDialogButtonBox::Ok)->setDefault(true);
@@ -87,12 +94,21 @@ void NewDiagramDialog::populatePackages(const ea::Package& pkg, int depth) {
 }
 
 void NewDiagramDialog::onKindChanged() {
+    const QString key = kindKey();
     // Suggest a name from the kind until the user types their own
     if (!m_nameEditedByUser) {
-        if (const auto* kind = ea::find_uml_diagram_kind(kindKey().toStdString())) {
+        if (const auto* kind = ea::find_uml_diagram_kind(key.toStdString())) {
             m_nameEdit->setText(QString("Diagrama de %1").arg(QString::fromStdString(kind->label)));
             m_nameEdit->selectAll();
         }
+    }
+    if (m_templateCombo) {
+        m_templateCombo->clear();
+        m_templateCombo->addItem("En blanco (lienzo vacío)", QString());
+        for (const auto& p : ea::editor::ModelPatternService::catalogForKind(key.toStdString())) {
+            m_templateCombo->addItem(QString::fromStdString(p.name), QString::fromStdString(p.id));
+        }
+        m_templateCombo->setEnabled(m_templateCombo->count() > 1);
     }
     updateOkButton();
 }
@@ -113,6 +129,10 @@ int NewDiagramDialog::packageId() const {
 QString NewDiagramDialog::kindKey() const {
     auto* item = m_kindList->currentItem();
     return item ? item->data(KindKeyRole).toString() : QString();
+}
+
+QString NewDiagramDialog::templateId() const {
+    return m_templateCombo ? m_templateCombo->currentData().toString() : QString();
 }
 
 void NewDiagramDialog::setDiagramName(const QString& name) {

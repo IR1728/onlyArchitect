@@ -125,20 +125,19 @@ void PropertiesWidget::setupUi() {
     m_tabs->setElideMode(Qt::ElideNone);
     m_tabs->setMinimumSize(160, 120);
     ea::gui::setThemedStyleSheet(m_tabs,
-        "QTabBar::tab { padding: 6px 10px; font-size: 11px; }"
+        "QTabBar::tab { padding: 5px 7px; font-size: 10.5px; }"
     );
     mainLayout->addWidget(m_tabs);
     mainLayout->addWidget(m_errorLabel);
 
-    m_tabs->addTab(buildGeneralTab(), "Element");
-    m_tabs->addTab(new QWidget(this), "Tags");
-    m_tabs->addTab(buildAttributesTab(), "Attributes");
-    m_tabs->addTab(buildOperationsTab(), "Operations");
+    m_tabs->addTab(buildGeneralTab(), "Elemento");
+    m_tabs->addTab(buildAttributesTab(), "Atributos");
+    m_tabs->addTab(buildOperationsTab(), "Operaciones");
 
-    m_connectorsTable = featureTable({"Type", "Target", "Direction"}, this);
+    m_connectorsTable = featureTable({"Tipo", "Destino", "Dirección"}, this);
     m_connectorsTable->setEditTriggers(QAbstractItemView::NoEditTriggers);
     m_connectorsTable->horizontalHeader()->setStretchLastSection(true);
-    m_tabs->addTab(m_connectorsTable, "Connectors");
+    m_tabs->addTab(m_connectorsTable, "Relaciones");
 }
 
 QWidget* PropertiesWidget::buildGeneralTab() {
@@ -163,25 +162,25 @@ QWidget* PropertiesWidget::buildGeneralTab() {
     };
 
     section("General");
-    m_nameEdit = line("Name:", "propName");
-    m_typeEdit = line("Type:", "propType", true);
-    m_stereotypeEdit = line("Stereotype:", "propStereotype");
+    m_nameEdit = line("Nombre:", "propName");
+    m_typeEdit = line("Tipo:", "propType", true);
+    m_stereotypeEdit = line("Estereotipo:", "propStereotype");
     m_aliasEdit = line("Alias:", "propAlias");
     m_statusCombo = new QComboBox(page);
     m_statusCombo->setObjectName("propStatus");
     m_statusCombo->setEditable(true);
     m_statusCombo->addItems(kStatuses);
-    form->addRow("Status:", m_statusCombo);
-    m_versionEdit = line("Version:", "propVersion");
-    m_abstractCheck = new QCheckBox("Abstract", page);
+    form->addRow("Estado:", m_statusCombo);
+    m_versionEdit = line("Versión:", "propVersion");
+    m_abstractCheck = new QCheckBox("Abstracto", page);
     m_abstractCheck->setObjectName("propAbstract");
     form->addRow("", m_abstractCheck);
 
-    section("Project");
-    m_authorEdit = line("Author:", "propAuthor");
+    section("Proyecto");
+    m_authorEdit = line("Autor:", "propAuthor");
     m_guidEdit = line("GUID:", "propGuid", true);
 
-    section("Notes");
+    section("Notas");
     m_notesEdit = new QPlainTextEdit(page);
     m_notesEdit->setObjectName("propNotes");
     m_notesEdit->setMaximumHeight(90);
@@ -210,6 +209,9 @@ QWidget* PropertiesWidget::buildGeneralTab() {
     scroll->setWidgetResizable(true);
     scroll->setFrameShape(QFrame::NoFrame);
     scroll->setMinimumSize(160, 120);
+    ea::gui::setThemedStyleSheet(page, "QWidget { background-color: @surface; color: @onSurface; }");
+    ea::gui::setThemedStyleSheet(scroll, "QScrollArea { background-color: @surface; border: none; }");
+    scroll->viewport()->setAutoFillBackground(false);
     scroll->setWidget(page);
     return scroll;
 }
@@ -230,7 +232,7 @@ QWidget* PropertiesWidget::buildAttributesTab() {
     bar->addStretch();
     layout->addWidget(m_attributeButtons);
 
-    m_attributesTable = featureTable({"Vis", "Name", "Type", "Mult.", "Initial", "Static"}, page);
+    m_attributesTable = featureTable({"Vis", "Nombre", "Tipo", "Mult.", "Inicial", "Estático"}, page);
     m_attributesTable->setItemDelegateForColumn(AttrMultiplicity, new ea::gui::MultiplicityDelegate(m_attributesTable));
     m_attributesTable->setObjectName("attributesTable");
     m_attributesTable->setToolTip("Vis: + público, - privado, # protegido, ~ paquete · Mult.: 1, 0..1, *, 1..*");
@@ -260,7 +262,7 @@ QWidget* PropertiesWidget::buildOperationsTab() {
     bar->addStretch();
     layout->addWidget(m_operationButtons);
 
-    m_operationsTable = featureTable({"Vis", "Name", "Parameters", "Return", "Static", "Abstract"}, page);
+    m_operationsTable = featureTable({"Vis", "Nombre", "Parámetros", "Retorno", "Estático", "Abstracto"}, page);
     m_operationsTable->setObjectName("operationsTable");
     m_operationsTable->setToolTip("Parámetros: nombre: Tipo, out otro: Tipo = valor");
     layout->addWidget(m_operationsTable);
@@ -399,8 +401,15 @@ void PropertiesWidget::fillOperations(const ea::Element& elem) {
 }
 
 void PropertiesWidget::showTab(const QString& title) {
+    QString normalized = title;
+    if (title.compare("Element", Qt::CaseInsensitive) == 0) normalized = "Elemento";
+    else if (title.compare("Attributes", Qt::CaseInsensitive) == 0) normalized = "Atributos";
+    else if (title.compare("Operations", Qt::CaseInsensitive) == 0) normalized = "Operaciones";
+    else if (title.compare("Connectors", Qt::CaseInsensitive) == 0) normalized = "Relaciones";
+
     for (int i = 0; i < m_tabs->count(); ++i) {
-        if (m_tabs->tabText(i) == title) {
+        if (m_tabs->tabText(i).compare(normalized, Qt::CaseInsensitive) == 0 ||
+            m_tabs->tabText(i).compare(title, Qt::CaseInsensitive) == 0) {
             m_tabs->setCurrentIndex(i);
             return;
         }

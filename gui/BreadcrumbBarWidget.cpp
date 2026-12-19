@@ -29,17 +29,17 @@ void BreadcrumbBarWidget::setupUi() {
     };
 
     m_btnBack = createNavBtn("arrow_back");
-    m_btnBack->setToolTip("Back");
+    m_btnBack->setToolTip("Atrás");
     connect(m_btnBack, &QToolButton::clicked, this, &BreadcrumbBarWidget::navigateBack);
     layout->addWidget(m_btnBack);
 
     m_btnForward = createNavBtn("arrow_forward");
-    m_btnForward->setToolTip("Forward");
+    m_btnForward->setToolTip("Adelante");
     connect(m_btnForward, &QToolButton::clicked, this, &BreadcrumbBarWidget::navigateForward);
     layout->addWidget(m_btnForward);
 
     m_btnHome = createNavBtn("home");
-    m_btnHome->setToolTip("Home");
+    m_btnHome->setToolTip("Inicio");
     connect(m_btnHome, &QToolButton::clicked, this, &BreadcrumbBarWidget::navigateHome);
     layout->addWidget(m_btnHome);
 
@@ -60,9 +60,9 @@ void BreadcrumbBarWidget::setupUi() {
 
     layout->addStretch();
 
-    // Buscador derecho: Find Package
+    // Buscador derecho: Buscar en el modelo
     m_searchEdit = new QLineEdit(this);
-    m_searchEdit->setPlaceholderText("Find Package");
+    m_searchEdit->setPlaceholderText("Buscar en el modelo...");
     ea::gui::M3Icons::addSearchIcon(m_searchEdit);
     m_searchEdit->setClearButtonEnabled(true);
     ea::gui::setThemedStyleSheet(m_searchEdit,
