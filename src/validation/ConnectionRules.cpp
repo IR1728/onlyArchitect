@@ -301,6 +301,7 @@ RuleVerdict check_multiplicity(const std::string& multiplicity) {
 namespace {
 
 constexpr MultiplicityPreset kPresets[] = {
+    {"0", "ninguno (cero)"},
     {"1", "exactamente uno (obligatorio)"},
     {"0..1", "opcional: cero o uno"},
     {"0..*", "cero o más"},

@@ -334,7 +334,19 @@ void DiagramElementItem::contextMenuEvent(QGraphicsSceneContextMenuEvent* event)
     colorMenu->addSeparator();
     auto resetColorAct = colorMenu->addAction(ea::gui::M3Icons::icon("format_color_reset"), "Restablecer colores del tema");
     const auto colors = m_dobj ? ea::style::symbol_colors(m_dobj->GetStyle()) : ea::style::SymbolColors{};
-    resetColorAct->setEnabled(colors.fill.has_value() || colors.line.has_value());
+    bool anyCustomColor = colors.fill.has_value() || colors.line.has_value();
+    if (!anyCustomColor && isSelected() && scene()) {
+        for (auto* item : scene()->selectedItems()) {
+            auto* elemItem = dynamic_cast<DiagramElementItem*>(item);
+            if (!elemItem || !elemItem->getDiagramObject()) continue;
+            const auto otherColors = ea::style::symbol_colors(elemItem->getDiagramObject()->GetStyle());
+            if (otherColors.fill.has_value() || otherColors.line.has_value()) {
+                anyCustomColor = true;
+                break;
+            }
+        }
+    }
+    resetColorAct->setEnabled(anyCustomColor);
 
     menu.addSeparator();
     auto removeAct = menu.addAction(ea::gui::M3Icons::icon("visibility_off"), "Quitar solo del diagrama");

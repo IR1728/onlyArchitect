@@ -192,4 +192,5 @@ git push origin v1.1.0
 
 * **Autores / Mantenedores:** [@LeninRevan](https://github.com/LeninRevan) y [@IR1728](https://github.com/IR1728).
 * **Licencia:** **onlyArchitect Studio** se distribuye bajo la licencia **GNU General Public License v3.0 o posterior (`GPL-3.0-or-later`)**. Consulta [`LICENSE`](LICENSE) y los avisos de componentes de terceros (Qt6 LGPLv3/GPLv3, Cairo, SQLite3, Google Material Symbols Apache 2.0 y MDB Tools) en [`THIRD_PARTY_LICENSES.md`](THIRD_PARTY_LICENSES.md).
+* **Aviso de Marcas:** *Enterprise Architect®* es una marca registrada de **Sparx Systems Pty Ltd**. *UML®* y *XMI®* son marcas registradas del **Object Management Group (OMG)**. **onlyArchitect** es un proyecto libre e independiente implementado desde cero para interoperabilidad con repositorios `.qea`/`.eapx` y XMI 2.5.1, y **no está afiliado ni respaldado por Sparx Systems**.
 

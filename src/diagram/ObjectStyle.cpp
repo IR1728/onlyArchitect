@@ -11,6 +11,7 @@ constexpr std::string_view LineKey = "LCol";
 
 struct Pair {
     std::string_view key, value;
+    bool hasEq{false};
 };
 
 // Calls `visit(pair)` for every "key=value;" item; a view into `style`, so nothing is allocated
@@ -22,7 +23,7 @@ void for_each_pair(std::string_view style, Visit&& visit) {
         style = end == std::string_view::npos ? std::string_view{} : style.substr(end + 1);
         if (item.empty()) continue;
         const auto eq = item.find('=');
-        visit(eq == std::string_view::npos ? Pair{item, {}} : Pair{item.substr(0, eq), item.substr(eq + 1)});
+        visit(eq == std::string_view::npos ? Pair{item, {}, false} : Pair{item.substr(0, eq), item.substr(eq + 1), true});
     }
 }
 
@@ -59,7 +60,8 @@ std::string with_symbol_colors(std::string_view objectStyle, const SymbolColors&
     out.reserve(objectStyle.size() + 32);
     for_each_pair(objectStyle, [&out](const Pair& p) {
         if (p.key == FillKey || p.key == LineKey) return;
-        out.append(p.key).append("=").append(p.value).append(";");
+        if (p.hasEq) out.append(p.key).append("=").append(p.value).append(";");
+        else out.append(p.key).append(";");
     });
     if (colors.fill) out += std::string(FillKey) + "=" + std::to_string(swap_red_blue(*colors.fill)) + ";";
     if (colors.line) out += std::string(LineKey) + "=" + std::to_string(swap_red_blue(*colors.line)) + ";";

@@ -1244,18 +1244,47 @@ void MainWindow::onSaveTriggered() {
 
 void MainWindow::onExportSvgTriggered() {
     auto view = currentDiagramView();
-    if (view) {
-        QString path = QFileDialog::getSaveFileName(this, "Exportar a SVG", "diagram.svg", "SVG (*.svg)");
-        if (!path.isEmpty()) view->exportToSvg(path);
-    }
+    if (!view) return;
+    const QString base = view->getDiagramName().isEmpty() ? QStringLiteral("diagram") : view->getDiagramName();
+    QString path = QFileDialog::getSaveFileName(this, "Exportar a SVG", base + ".svg", "SVG (*.svg)");
+    if (path.isEmpty()) return;
+    if (!path.endsWith(".svg", Qt::CaseInsensitive)) path += ".svg";
+    view->exportToSvg(path);
+    statusBar()->showMessage("Diagrama exportado a SVG: " + QFileInfo(path).fileName(), 4000);
 }
 
 void MainWindow::onExportTikzTriggered() {
     auto view = currentDiagramView();
     if (!view) return;
-    const QString path = QFileDialog::getSaveFileName(this, "Exportar a TikZ", "diagram.tex", "LaTeX/TikZ (*.tex)");
+    QMessageBox modeBox(this);
+    modeBox.setWindowTitle("Exportar a LaTeX / TikZ");
+    modeBox.setIcon(QMessageBox::Question);
+    modeBox.setText("¿Qué tipo de salida TikZ deseas generar?");
+    modeBox.setInformativeText(
+        "• <b>Editable (texto real):</b> nodos \\node y flechas limpias; texto buscable y modificable en LaTeX.<br>"
+        "• <b>Idéntico al lienzo:</b> copia visual exacta (gradientes, sombras e íconos); ideal cuando no editarás el .tex.");
+    auto* editableBtn = modeBox.addButton("TikZ editable (texto real)", QMessageBox::AcceptRole);
+    auto* exactBtn = modeBox.addButton("TikZ idéntico al lienzo", QMessageBox::ActionRole);
+    auto* cancelBtn = modeBox.addButton("Cancelar", QMessageBox::RejectRole);
+    editableBtn->setDefault(true);
+    cancelBtn->setAutoDefault(false);
+    modeBox.exec();
+    if (modeBox.clickedButton() == cancelBtn || !modeBox.clickedButton()) return;
+    const bool editable = (modeBox.clickedButton() == editableBtn);
+    (void)exactBtn;
+
+    const QString base = view->getDiagramName().isEmpty() ? QStringLiteral("diagram") : view->getDiagramName();
+    QString path = QFileDialog::getSaveFileName(this, "Exportar a TikZ", base + ".tex", "LaTeX/TikZ (*.tex)");
     if (path.isEmpty()) return;
-    if (!view->exportToTikz(path)) showWarning("Exportar TikZ", "No se pudo escribir " + path);
+    if (!path.endsWith(".tex", Qt::CaseInsensitive)) path += ".tex";
+    const bool ok = editable ? view->exportToTikzEditable(path) : view->exportToTikz(path);
+    if (!ok) {
+        showWarning("Exportar TikZ", "No se pudo escribir " + path);
+        return;
+    }
+    statusBar()->showMessage(QString("Diagrama exportado a TikZ (%1): %2")
+                                 .arg(editable ? "editable" : "lienzo exacto", QFileInfo(path).fileName()),
+                             4000);
 }
 
 void MainWindow::onExportMermaidTriggered() {
@@ -1275,20 +1304,24 @@ void MainWindow::onExportMermaidTriggered() {
 
 void MainWindow::onExportPngTriggered() {
     auto view = currentDiagramView();
-    if (view) {
-        QString path = QFileDialog::getSaveFileName(this, "Exportar a PNG", "diagram.png", "PNG (*.png)");
-        if (!path.isEmpty()) view->exportToPng(path);
-    }
+    if (!view) return;
+    const QString base = view->getDiagramName().isEmpty() ? QStringLiteral("diagram") : view->getDiagramName();
+    QString path = QFileDialog::getSaveFileName(this, "Exportar a PNG", base + ".png", "PNG (*.png)");
+    if (path.isEmpty()) return;
+    if (!path.endsWith(".png", Qt::CaseInsensitive)) path += ".png";
+    view->exportToPng(path);
+    statusBar()->showMessage("Diagrama exportado a PNG: " + QFileInfo(path).fileName(), 4000);
 }
 
 void MainWindow::onExportPlantUmlTriggered() {
     auto view = currentDiagramView();
-    if (view && view->getDiagram()) {
-        QString path = QFileDialog::getSaveFileName(this, "Exportar a PlantUML", "diagram.puml", "PlantUML (*.puml)");
-        if (!path.isEmpty()) {
-            ea::PlantUMLExporter::ExportDiagramToFile(*view->getDiagram(), m_repo, path.toStdString());
-        }
-    }
+    if (!view || !view->getDiagram()) return;
+    const QString base = view->getDiagramName().isEmpty() ? QStringLiteral("diagram") : view->getDiagramName();
+    QString path = QFileDialog::getSaveFileName(this, "Exportar a PlantUML", base + ".puml", "PlantUML (*.puml)");
+    if (path.isEmpty()) return;
+    if (!path.endsWith(".puml", Qt::CaseInsensitive)) path += ".puml";
+    ea::PlantUMLExporter::ExportDiagramToFile(*view->getDiagram(), m_repo, path.toStdString());
+    statusBar()->showMessage("Diagrama exportado a PlantUML: " + QFileInfo(path).fileName(), 4000);
 }
 
 void MainWindow::onExportProjectTriggered() {

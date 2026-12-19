@@ -91,6 +91,9 @@ constexpr double TextBaseline = 14.0;   // baseline inside a 20 px line (12 px m
 struct NodeStyle {
     std::string body;   // "#rrggbb"
     std::string accent;
+    std::string ink{};
+    bool customFill{false};
+    NodeStyle(std::string b, std::string a) : body(std::move(b)), accent(std::move(a)) {}
 };
 
 // Light: the canvas' pastel family colors (plan §3), same as gui/UmlSymbolPainter
@@ -130,10 +133,38 @@ NodeStyle node_style(ObjectType type) {
 // With the symbol's own colors on this diagram (right click → relleno / contorno; EA's BCol / LCol)
 NodeStyle node_style(ObjectType type, const DiagramObject& obj) {
     NodeStyle st = node_style(type);
+    st.ink = tok().OnSurface;
     const auto colors = ea::style::symbol_colors(obj.GetStyle());
-    if (colors.fill) st.body = ea::style::to_hex(*colors.fill);
+    if (colors.fill) {
+        st.customFill = true;
+        st.body = ea::style::to_hex(*colors.fill);
+        st.ink = ea::style::to_hex(ea::style::is_dark(*colors.fill) ? ea::style::kLightText : ea::style::kDarkText);
+    }
     if (colors.line) st.accent = ea::style::to_hex(*colors.line);
     return st;
+}
+
+std::string format_end_label(const std::string& role, const std::string& mult) {
+    std::string out;
+    if (!role.empty()) out += "+" + role;
+    if (!mult.empty()) {
+        if (!out.empty()) out += ' ';
+        out += mult;
+    }
+    return out;
+}
+
+ScreenPoint end_label_pos(const ScreenPoint& anchor, const ScreenPoint& neighbor) {
+    const double dx = neighbor.x - anchor.x;
+    const double dy = neighbor.y - anchor.y;
+    const double len = std::hypot(dx, dy);
+    if (len < 1.0) return {anchor.x, anchor.y - 12.0};
+    const double ux = dx / len;
+    const double uy = dy / len;
+    const double nx = -uy;
+    const double ny = ux;
+    const double along = std::min(20.0, len * 0.45);
+    return {anchor.x + ux * along + nx * 12.0, anchor.y + uy * along + ny * 12.0};
 }
 
 // Fill / outline / text of a symbol drawn with fixed theme colors (action, decision, nodes, bars)
@@ -177,13 +208,13 @@ const char* visibility_color(Scope scope) {
 
 // One feature line: visibility at x + 12, signature at x + 28, type in the secondary accent
 void svg_feature(std::ostringstream& svg, const ScreenRect& r, double top, Scope scope, const std::string& signature,
-                 const std::string& type, const char* signature_color) {
+                 const std::string& type, const char* signature_color, const char* custom_ink = nullptr) {
     const double baseline = top + m3::TextBaseline;
     svg << "<text x=\"" << (r.x + m3::PadX) << "\" y=\"" << baseline << "\" font-family=\"" << MonoFamily
-        << "\" font-size=\"12\" fill=\"" << visibility_color(scope) << "\">" << visibility_char(scope) << "</text>\n";
+        << "\" font-size=\"12\" fill=\"" << (custom_ink ? custom_ink : visibility_color(scope)) << "\">" << visibility_char(scope) << "</text>\n";
     svg << "<text x=\"" << (r.x + m3::PadX + m3::Gutter) << "\" y=\"" << baseline << "\" font-family=\"" << MonoFamily
-        << "\" font-size=\"12\" fill=\"" << signature_color << "\">" << utils::escape_xml(signature);
-    if (!type.empty()) svg << "<tspan fill=\"" << tok().Secondary << "\"> : " << utils::escape_xml(type) << "</tspan>";
+        << "\" font-size=\"12\" fill=\"" << (custom_ink ? custom_ink : signature_color) << "\">" << utils::escape_xml(signature);
+    if (!type.empty()) svg << "<tspan fill=\"" << (custom_ink ? custom_ink : tok().Secondary) << "\"> : " << utils::escape_xml(type) << "</tspan>";
     svg << "</text>\n";
 }
 
@@ -263,7 +294,8 @@ std::vector<std::string> wrap_text(std::string_view text, size_t max_chars, size
     return lines;
 }
 
-void svg_note_text(std::ostringstream& svg, const ScreenRect& r, const std::string& text, double fold) {
+void svg_note_text(std::ostringstream& svg, const ScreenRect& r, const std::string& text, double fold,
+                   const char* ink = nullptr) {
     const double width = r.width - 2 * m3::PadX - fold / 2.0;
     const double height = r.height - 2 * m3::PadY;
     const auto max_chars = static_cast<size_t>(std::max(0.0, width / (NoteFontSize * SansAdvanceEm)));
@@ -276,7 +308,7 @@ void svg_note_text(std::ostringstream& svg, const ScreenRect& r, const std::stri
     double baseline = r.y + m3::PadY + m3::TextBaseline;
     for (const std::string& line : lines) {
         svg << "<text x=\"" << x << "\" y=\"" << baseline << "\" font-family=\"" << SansFamily << "\" font-size=\"" << NoteFontSize
-            << "\" fill=\"" << tok().OnSurfaceVariant << "\">" << utils::escape_xml(line) << "</text>\n";
+            << "\" fill=\"" << (ink ? ink : tok().OnSurfaceVariant) << "\">" << utils::escape_xml(line) << "</text>\n";
         baseline += NoteLineH;
     }
 }
@@ -674,6 +706,27 @@ void cairo_draw_connector(cairo_t* cr, const Diagram& diagram, const DiagramLink
         cairo_move_to(cr, tx, my);
         cairo_show_text(cr, label.c_str());
     }
+    if (!isSeqMsg && pts.size() >= 2) {
+        auto drawEnd = [&](const ScreenPoint& anchor, const ScreenPoint& neighbor,
+                           const std::string& role, const std::string& mult) {
+            const std::string text = format_end_label(role, mult);
+            if (text.empty()) return;
+            const ScreenPoint pos = end_label_pos(anchor, neighbor);
+            cairo_select_font_face(cr, "Sans", CAIRO_FONT_SLANT_NORMAL, CAIRO_FONT_WEIGHT_BOLD);
+            cairo_set_font_size(cr, 10.5);
+            cairo_text_extents_t ext;
+            cairo_text_extents(cr, text.c_str(), &ext);
+            cairo_hex_alpha(cr, tok().SurfaceLowest, 0.85);
+            cairo_rectangle(cr, pos.x - ext.width / 2.0 - 2.0, pos.y - ext.height / 2.0 - 2.0,
+                            ext.width + 4.0, ext.height + 4.0);
+            cairo_fill(cr);
+            cairo_hex(cr, tok().Primary);
+            cairo_move_to(cr, pos.x - ext.width / 2.0, pos.y + ext.height / 2.0 - 1.0);
+            cairo_show_text(cr, text.c_str());
+        };
+        drawEnd(pts.front(), pts[1], conn->GetClientRole(), conn->GetClientMultiplicity());
+        drawEnd(pts.back(), pts[pts.size() - 2], conn->GetSupplierRole(), conn->GetSupplierMultiplicity());
+    }
     cairo_restore(cr);
 }
 
@@ -704,13 +757,14 @@ tikz::Style tikz_line(const char* stroke, double width = 1.0) {
 
 // Visibility glyph and signature on one monospace line; the type follows after " : "
 void tikz_feature(tikz::Document& doc, const ScreenRect& r, double top, Scope scope, const std::string& signature,
-                  const std::string& type, const char* signature_color) {
+                  const std::string& type, const char* signature_color, const char* custom_ink = nullptr) {
     const tikz::TextFormat mono{false, false, false, true};
-    doc.Text({r.x + m3::PadX, top}, std::string(1, visibility_char(scope)), tikz_hex(visibility_color(scope)), mono);
+    doc.Text({r.x + m3::PadX, top}, std::string(1, visibility_char(scope)),
+             tikz_hex(custom_ink ? custom_ink : visibility_color(scope)), mono);
 
     std::string text = signature;
     if (!type.empty()) text += " : " + type;
-    doc.Text({r.x + m3::PadX + m3::Gutter, top}, text, tikz_hex(signature_color), mono);
+    doc.Text({r.x + m3::PadX + m3::Gutter, top}, text, tikz_hex(custom_ink ? custom_ink : signature_color), mono);
 }
 
 // Arrow tips and dash pattern per connector type, mirroring RenderSVGConnector's marker choice
@@ -793,14 +847,14 @@ void tikz_object(tikz::Document& doc, const DiagramObject& dobj, Repository& rep
 
     if (type == ObjectType::UseCase) {
         doc.Ellipse(center, r.width / 2.0, r.height / 2.0, tikz_shape(style.body.c_str(), style.accent.c_str()));
-        doc.Text(center, name, tikz_hex(tok().OnSurface), {}, tikz::Anchor::Center);
+        doc.Text(center, name, tikz_hex(style.ink.c_str()), {}, tikz::Anchor::Center);
         return;
     }
 
     if (type == ObjectType::Note) {
-        doc.Rectangle(corner, r.width, r.height, tikz_shape(tok().NoteBody, tok().Warning));
+        doc.Rectangle(corner, r.width, r.height, tikz_shape(style.body.c_str(), style.accent.c_str()));
         const std::string text = elem ? elem->GetNotes() : name;
-        doc.Text({r.x + m3::PadX, r.y + m3::PadY}, text, tikz_hex(tok().OnSurface));
+        doc.Text({r.x + m3::PadX, r.y + m3::PadY}, text, tikz_hex(style.ink.c_str()));
         return;
     }
 
@@ -852,23 +906,27 @@ void tikz_object(tikz::Document& doc, const DiagramObject& dobj, Repository& rep
 
     double top = r.y + (stereotype.empty() ? 9.0 : 3.0);
     if (!stereotype.empty()) {
+        const char* stColor = style.customFill
+            ? style.ink.c_str()
+            : (type == ObjectType::Class ? tok().Primary : style.accent.c_str());
         doc.Text({center.x, top}, "<<" + stereotype + ">>",
-                 tikz_hex(type == ObjectType::Class ? tok().Primary : style.accent.c_str()), {}, tikz::Anchor::North);
+                 tikz_hex(stColor), {}, tikz::Anchor::North);
         top += 18.0;
     }
-    doc.Text({center.x, top}, name, tikz_hex(tok().OnSurface), tikz::TextFormat{true, false, false, false},
+    doc.Text({center.x, top}, name, tikz_hex(style.ink.c_str()), tikz::TextFormat{true, false, false, false},
              tikz::Anchor::North);
 
     // Attribute and method compartments on the 4 px grid
     double y = r.y + headerH;
     const double bottom = r.y + r.height;
     if (elem) {
+        const char* customInk = style.customFill ? style.ink.c_str() : nullptr;
         const auto& attrs = elem->GetAttributes();
         if (attrs.size() > 0) y += m3::PadY;
         for (size_t i = 0; i < attrs.size() && y + m3::LineH <= bottom; ++i) {
             const auto& attr = attrs[i];
             if (!attr) continue;
-            tikz_feature(doc, r, y, attr->GetVisibility(), attr->GetName(), attr->GetType(), tok().OnSurfaceVariant);
+            tikz_feature(doc, r, y, attr->GetVisibility(), attr->GetName(), attr->GetType(), tok().OnSurfaceVariant, customInk);
             y += m3::LineH;
         }
         if (attrs.size() > 0) y += m3::PadY;
@@ -880,7 +938,7 @@ void tikz_object(tikz::Document& doc, const DiagramObject& dobj, Repository& rep
             for (size_t i = 0; i < methods.size() && y + m3::LineH <= bottom; ++i) {
                 const auto& meth = methods[i];
                 if (!meth) continue;
-                tikz_feature(doc, r, y, meth->GetVisibility(), meth->GetName() + "()", meth->GetReturnType(), tok().OnSurface);
+                tikz_feature(doc, r, y, meth->GetVisibility(), meth->GetName() + "()", meth->GetReturnType(), tok().OnSurface, customInk);
                 y += m3::LineH;
             }
         }
@@ -925,6 +983,18 @@ void tikz_connector(tikz::Document& doc, const DiagramLink& dlink, Repository& r
                           (screen_pts[0].y + screen_pts[1].y) / 2.0 - 6.0};
         doc.Text(mid, label, tikz_hex(tok().OnSurfaceVariant), {},
                  (isSeqMsg && screen_pts.size() == 4) ? tikz::Anchor::TopLeft : tikz::Anchor::Center);
+    }
+    if (!isSeqMsg && screen_pts.size() >= 2) {
+        const std::string srcText = format_end_label(conn->GetClientRole(), conn->GetClientMultiplicity());
+        if (!srcText.empty()) {
+            const ScreenPoint p = end_label_pos(screen_pts.front(), screen_pts[1]);
+            doc.Text({p.x, p.y}, srcText, tikz_hex(tok().Primary), tikz::TextFormat{true, false, false, false}, tikz::Anchor::Center);
+        }
+        const std::string dstText = format_end_label(conn->GetSupplierRole(), conn->GetSupplierMultiplicity());
+        if (!dstText.empty()) {
+            const ScreenPoint p = end_label_pos(screen_pts.back(), screen_pts[screen_pts.size() - 2]);
+            doc.Text({p.x, p.y}, dstText, tikz_hex(tok().Primary), tikz::TextFormat{true, false, false, false}, tikz::Anchor::Center);
+        }
     }
 }
 
@@ -1102,7 +1172,7 @@ void DiagramRenderer::RenderSVGObject(std::ostringstream& svg, const DiagramObje
         svg << "<ellipse cx=\"" << cx << "\" cy=\"" << cy << "\" rx=\"" << (r.width / 2.0) << "\" ry=\"" << (r.height / 2.0) << "\" "
             << "fill=\"" << style.body.c_str() << "\" stroke=\"" << style.accent.c_str() << "\" stroke-width=\"1\" filter=\"url(#drop-shadow)\" />\n";
         svg << "<text x=\"" << cx << "\" y=\"" << (cy + 5) << "\" font-family=\"" << SansFamily << "\" font-size=\"13\" font-weight=\"500\" "
-            << "text-anchor=\"middle\" fill=\"" << tok().OnSurface << "\">" << utils::escape_xml(name) << "</text>\n";
+            << "text-anchor=\"middle\" fill=\"" << style.ink.c_str() << "\">" << utils::escape_xml(name) << "</text>\n";
         return;
     }
 
@@ -1119,9 +1189,9 @@ void DiagramRenderer::RenderSVGObject(std::ostringstream& svg, const DiagramObje
             << (r.x + r.width - Fold) << " " << r.y << ", "
             << (r.x + r.width - Fold) << " " << (r.y + Fold) << ", "
             << (r.x + r.width) << " " << (r.y + Fold) << "\" "
-            << "fill=\"" << tok().SurfaceHigh << "\" stroke=\"" << style.accent.c_str() << "\" stroke-width=\"1\" />\n";
+            << "fill=\"" << (style.customFill ? style.body.c_str() : tok().SurfaceHigh) << "\" stroke=\"" << style.accent.c_str() << "\" stroke-width=\"1\" />\n";
 
-        svg_note_text(svg, r, elem ? elem->GetNotes() : name, Fold);
+        svg_note_text(svg, r, elem ? elem->GetNotes() : name, Fold, style.customFill ? style.ink.c_str() : nullptr);
         return;
     }
 
@@ -1275,31 +1345,37 @@ void DiagramRenderer::RenderSVGObject(std::ostringstream& svg, const DiagramObje
         << "rx=\"" << m3::CornerRadius << "\" ry=\"" << m3::CornerRadius << "\" fill=\"" << style.body.c_str() << "\" filter=\"url(#drop-shadow)\" />\n";
 
     const double header_h = stereotype.empty() ? m3::HeaderH : m3::HeaderStereoH;
-    svg << "<rect x=\"" << r.x << "\" y=\"" << r.y << "\" width=\"" << r.width << "\" height=\"" << header_h
-        << "\" fill=\"url(#m3-header)\" clip-path=\"url(#" << clip_id << ")\" />\n";
+    if (!style.customFill) {
+        svg << "<rect x=\"" << r.x << "\" y=\"" << r.y << "\" width=\"" << r.width << "\" height=\"" << header_h
+            << "\" fill=\"url(#m3-header)\" clip-path=\"url(#" << clip_id << ")\" />\n";
+    }
 
     const double cx = r.x + r.width / 2.0;
     double baseline = r.y + (stereotype.empty() ? 23.0 : 17.0);
     if (!stereotype.empty()) {
+        const char* stColor = style.customFill
+            ? style.ink.c_str()
+            : (type == ObjectType::Class ? tok().Primary : style.accent.c_str());
         svg << "<text x=\"" << cx << "\" y=\"" << baseline << "\" font-family=\"" << SansFamily << "\" font-size=\"11\" font-weight=\"500\" letter-spacing=\"0.5\" "
-            << "text-anchor=\"middle\" fill=\"" << (type == ObjectType::Class ? tok().Primary : style.accent.c_str()) << "\">&#171;"
+            << "text-anchor=\"middle\" fill=\"" << stColor << "\">&#171;"
             << utils::escape_xml(stereotype) << "&#187;</text>\n";
         baseline += 18.0;
     }
     svg << "<text x=\"" << cx << "\" y=\"" << baseline << "\" font-family=\"" << SansFamily << "\" font-size=\"14\" font-weight=\"600\" letter-spacing=\"0.15\" "
-        << "text-anchor=\"middle\" fill=\"" << tok().OnSurface << "\">" << utils::escape_xml(name) << "</text>\n";
+        << "text-anchor=\"middle\" fill=\"" << style.ink.c_str() << "\">" << utils::escape_xml(name) << "</text>\n";
     svg_divider(svg, r, r.y + header_h);
 
     // Attribute and operation compartments on the 4 px grid
     double y = r.y + header_h;
     const double bottom = r.y + r.height;
     if (elem) {
+        const char* customInk = style.customFill ? style.ink.c_str() : nullptr;
         const auto& attrs = elem->GetAttributes();
         if (attrs.size() > 0) y += m3::PadY;
         for (size_t i = 0; i < attrs.size() && y + m3::LineH <= bottom; ++i) {
             const auto& attr = attrs[i];
             if (!attr) continue;
-            svg_feature(svg, r, y, attr->GetVisibility(), attr->GetName(), attr->GetType(), tok().OnSurfaceVariant);
+            svg_feature(svg, r, y, attr->GetVisibility(), attr->GetName(), attr->GetType(), tok().OnSurfaceVariant, customInk);
             y += m3::LineH;
         }
         if (attrs.size() > 0) y += m3::PadY;
@@ -1311,7 +1387,7 @@ void DiagramRenderer::RenderSVGObject(std::ostringstream& svg, const DiagramObje
             for (size_t i = 0; i < methods.size() && y + m3::LineH <= bottom; ++i) {
                 const auto& meth = methods[i];
                 if (!meth) continue;
-                svg_feature(svg, r, y, meth->GetVisibility(), meth->GetName() + "()", meth->GetReturnType(), tok().OnSurface);
+                svg_feature(svg, r, y, meth->GetVisibility(), meth->GetName() + "()", meth->GetReturnType(), tok().OnSurface, customInk);
                 y += m3::LineH;
             }
         }
@@ -1405,6 +1481,19 @@ void DiagramRenderer::RenderSVGConnector(std::ostringstream& svg, const DiagramL
         svg << "<text x=\"" << mid_x << "\" y=\"" << mid_y << "\" font-family=\"" << SansFamily << "\" font-size=\"11\" font-weight=\"500\" "
             << "text-anchor=\"" << anchor << "\" fill=\"" << (isSeqMsg ? tok().OnSurface : tok().OnSurfaceVariant) << "\">"
             << utils::escape_xml(label) << "</text>\n";
+    }
+    if (!isSeqMsg && screen_pts.size() >= 2) {
+        auto emitEnd = [&](const ScreenPoint& anchorPt, const ScreenPoint& neighborPt,
+                           const std::string& role, const std::string& mult) {
+            const std::string text = format_end_label(role, mult);
+            if (text.empty()) return;
+            const ScreenPoint p = end_label_pos(anchorPt, neighborPt);
+            svg << "<text x=\"" << p.x << "\" y=\"" << p.y << "\" font-family=\"" << SansFamily
+                << "\" font-size=\"10.5\" font-weight=\"600\" text-anchor=\"middle\" fill=\"" << tok().Primary << "\">"
+                << utils::escape_xml(text) << "</text>\n";
+        };
+        emitEnd(screen_pts.front(), screen_pts[1], conn->GetClientRole(), conn->GetClientMultiplicity());
+        emitEnd(screen_pts.back(), screen_pts[screen_pts.size() - 2], conn->GetSupplierRole(), conn->GetSupplierMultiplicity());
     }
 }
 
@@ -1812,24 +1901,26 @@ bool DiagramRenderer::RenderToPNGFile(const Diagram& diagram, Repository& repo, 
             cairo_stroke(cr);
             const double mx = r.width * 0.12, my = r.height * 0.10;
             cairo_draw_wrapped_centered(cr, {r.x + mx, r.y + my, r.width - 2.0 * mx, r.height - 2.0 * my},
-                                        name, 11.0, tok().OnSurface);
+                                        name, 11.0, style.ink.c_str());
             continue;
         }
 
         cairo_rounded_rect(cr, r.x, r.y, r.width, r.height, m3::CornerRadius);
         cairo_hex(cr, style.body.c_str());
         cairo_fill_preserve(cr);
-        cairo_save(cr);
-        cairo_clip(cr);
-        cairo_hex(cr, tok().SurfaceHigh);
-        cairo_rectangle(cr, r.x, r.y, r.width, m3::HeaderH);
-        cairo_fill(cr);
-        cairo_restore(cr);
+        if (!style.customFill) {
+            cairo_save(cr);
+            cairo_clip(cr);
+            cairo_hex(cr, tok().SurfaceHigh);
+            cairo_rectangle(cr, r.x, r.y, r.width, m3::HeaderH);
+            cairo_fill(cr);
+            cairo_restore(cr);
+        }
 
         // Name: title medium
         cairo_select_font_face(cr, "Sans", CAIRO_FONT_SLANT_NORMAL, CAIRO_FONT_WEIGHT_BOLD);
         cairo_set_font_size(cr, 14.0);
-        cairo_hex(cr, tok().OnSurface);
+        cairo_hex(cr, style.ink.c_str());
         cairo_text_extents_t ext;
         cairo_text_extents(cr, name.c_str(), &ext);
         cairo_move_to(cr, r.x + (r.width - ext.width) / 2.0, r.y + 23.0);
@@ -1851,11 +1942,11 @@ bool DiagramRenderer::RenderToPNGFile(const Diagram& diagram, Repository& repo, 
                 const auto& attr = elem->GetAttributes()[i];
                 if (!attr) continue;
                 const char vis[2] = {visibility_char(attr->GetVisibility()), '\0'};
-                cairo_hex(cr, visibility_color(attr->GetVisibility()));
+                cairo_hex(cr, style.customFill ? style.ink.c_str() : visibility_color(attr->GetVisibility()));
                 cairo_move_to(cr, r.x + m3::PadX, top + m3::TextBaseline);
                 cairo_show_text(cr, vis);
                 const std::string line = attr->GetName() + (attr->GetType().empty() ? "" : (" : " + attr->GetType()));
-                cairo_hex(cr, tok().OnSurfaceVariant);
+                cairo_hex(cr, style.customFill ? style.ink.c_str() : tok().OnSurfaceVariant);
                 cairo_move_to(cr, r.x + m3::PadX + m3::Gutter, top + m3::TextBaseline);
                 cairo_show_text(cr, line.c_str());
                 top += m3::LineH;
@@ -1871,11 +1962,11 @@ bool DiagramRenderer::RenderToPNGFile(const Diagram& diagram, Repository& repo, 
                     const auto& meth = elem->GetMethods()[i];
                     if (!meth) continue;
                     const char vis[2] = {visibility_char(meth->GetVisibility()), '\0'};
-                    cairo_hex(cr, visibility_color(meth->GetVisibility()));
+                    cairo_hex(cr, style.customFill ? style.ink.c_str() : visibility_color(meth->GetVisibility()));
                     cairo_move_to(cr, r.x + m3::PadX, top + m3::TextBaseline);
                     cairo_show_text(cr, vis);
                     const std::string line = meth->GetName() + "()" + (meth->GetReturnType().empty() ? "" : (" : " + meth->GetReturnType()));
-                    cairo_hex(cr, tok().OnSurface);
+                    cairo_hex(cr, style.ink.c_str());
                     cairo_move_to(cr, r.x + m3::PadX + m3::Gutter, top + m3::TextBaseline);
                     cairo_show_text(cr, line.c_str());
                     top += m3::LineH;

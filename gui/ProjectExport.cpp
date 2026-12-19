@@ -4,11 +4,13 @@
 #include <QPageSize>
 #include <QPainter>
 #include <QPdfWriter>
+#include <QRegularExpression>
 #include <QSaveFile>
 #include <memory>
 #include "DarkTheme.hpp"
 #include "DiagramView.hpp"
 #include "TikzPaintDevice.hpp"
+#include "ea/diagram/DiagramRenderer.hpp"
 #include "ea/export/Exporters.hpp"
 
 namespace ea::gui {
@@ -53,8 +55,25 @@ private:
     int m_pages{0};
 };
 
+std::string extractTikzBody(const std::string& standaloneTex) {
+    const std::string beginTag = "\\begin{document}";
+    const std::string endTag = "\\end{document}";
+    const auto beginPos = standaloneTex.find(beginTag);
+    if (beginPos == std::string::npos) return standaloneTex;
+    auto start = beginPos + beginTag.size();
+    if (start < standaloneTex.size() && standaloneTex[start] == '\n') ++start;
+    const auto endPos = standaloneTex.find(endTag, start);
+    if (endPos == std::string::npos) return standaloneTex.substr(start);
+    return standaloneTex.substr(start, endPos - start);
+}
+
 std::string renderText(Repository& repo, const Diagram& diagram, Format format) {
     switch (format) {
+        case Format::TikZEditable: {
+            DiagramRenderer renderer;
+            renderer.SetTheme(m3().isLight ? DiagramRenderer::Theme::Light : DiagramRenderer::Theme::Dark);
+            return extractTikzBody(renderer.RenderToTikZ(diagram, repo));
+        }
         case Format::PlantUml: return PlantUMLExporter::ExportDiagram(diagram, repo);
         case Format::Mermaid: return MermaidExporter::ExportDiagram(diagram, repo);
         case Format::Pdf:
@@ -64,10 +83,21 @@ std::string renderText(Repository& repo, const Diagram& diagram, Format format) 
     return {};
 }
 
-// QSvgGenerator writes an XML prolog; inside HTML only the <svg> element is wanted
-std::string inlineSvg(const QByteArray& svg) {
+// QSvgGenerator writes an XML prolog; inside HTML only the <svg> element is wanted.
+// Each QSvgGenerator starts IDs at gradient1/clipPath1, so prefix every id and fragment ref
+// to prevent collisions across diagrams embedded in the same HTML document.
+std::string inlineSvg(const QByteArray& svg, int diagramIndex) {
     const int at = svg.indexOf("<svg");
-    return at < 0 ? std::string() : svg.mid(at).toStdString();
+    if (at < 0) return {};
+    QString markup = QString::fromUtf8(svg.mid(at));
+    const QString prefix = QStringLiteral("d%1_").arg(diagramIndex);
+    static const QRegularExpression kIdAttr(QStringLiteral(R"re(\bid="([^"]+)")re"));
+    static const QRegularExpression kUrlRef(QStringLiteral(R"re(url\(#([^)]+)\))re"));
+    static const QRegularExpression kHrefRef(QStringLiteral(R"re(\b(xlink:href|href)="#([^"]+)")re"));
+    markup.replace(kIdAttr, QStringLiteral(R"re(id="%1\1")re").arg(prefix));
+    markup.replace(kUrlRef, QStringLiteral(R"re(url(#%1\1))re").arg(prefix));
+    markup.replace(kHrefRef, QStringLiteral(R"re(\1="#%1\2")re").arg(prefix));
+    return markup.toStdString();
 }
 
 } // namespace
@@ -112,7 +142,7 @@ ProjectExportReport exportProject(Repository& repo, const ProjectExportOptions& 
                     rendered.push_back({target, view.tikzPicture(glyphs)});
                     ok = true;
                 } else {
-                    std::string svg = inlineSvg(view.svgMarkup());
+                    std::string svg = inlineSvg(view.svgMarkup(), static_cast<int>(i));
                     ok = !svg.empty();
                     if (ok) rendered.push_back({target, std::move(svg)});
                 }

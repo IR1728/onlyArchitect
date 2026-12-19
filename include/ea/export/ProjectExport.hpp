@@ -12,7 +12,7 @@
 
 namespace ea::project_export {
 
-enum class Format { Pdf, Html, TikZ, PlantUml, Mermaid };
+enum class Format { Pdf, Html, TikZ, TikZEditable, PlantUml, Mermaid };
 
 std::string_view extension(Format format); // "pdf", "html", "tex", "puml", "md"
 std::string_view label(Format format);     // "PDF (una página por diagrama)", ...

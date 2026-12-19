@@ -1782,6 +1782,18 @@ bool DiagramView::exportToTikz(const QString& filePath) {
     return file.commit();
 }
 
+bool DiagramView::exportToTikzEditable(const QString& filePath) {
+    if (!m_diagram) return false;
+    ea::DiagramRenderer renderer;
+    renderer.SetTheme(ea::gui::m3().isLight ? ea::DiagramRenderer::Theme::Light : ea::DiagramRenderer::Theme::Dark);
+    const std::string latex = renderer.RenderToTikZ(*m_diagram, m_repo);
+    QSaveFile file(filePath);
+    if (!file.open(QIODevice::WriteOnly)) return false;
+    const QByteArray bytes = QByteArray::fromStdString(latex);
+    if (file.write(bytes) != bytes.size()) return false;
+    return file.commit();
+}
+
 bool DiagramView::exportToMermaid(const QString& filePath) {
     if (!m_diagram) return false;
     const std::string mmd = ea::MermaidExporter::ExportDiagram(*m_diagram, m_repo);

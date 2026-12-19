@@ -390,7 +390,7 @@ bool exportManifestJson(sqlite3* db, const fs::path& manifestPath, std::string& 
         {
             "t_diagramobjects",
             {"Diagram_ID", "Object_ID"},
-            {"Diagram_ID", "Object_ID", "RectLeft", "RectTop", "RectRight", "RectBottom", "Sequence"}
+            {"Diagram_ID", "Object_ID", "RectLeft", "RectTop", "RectRight", "RectBottom", "Sequence", "ObjectStyle"}
         },
         {
             "t_diagramlinks",

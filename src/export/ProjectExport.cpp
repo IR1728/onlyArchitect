@@ -103,7 +103,8 @@ std::string_view extension(Format format) {
     switch (format) {
         case Format::Pdf: return "pdf";
         case Format::Html: return "html";
-        case Format::TikZ: return "tex";
+        case Format::TikZ:
+        case Format::TikZEditable: return "tex";
         case Format::PlantUml: return "puml";
         case Format::Mermaid: return "md";
     }
@@ -114,7 +115,8 @@ std::string_view label(Format format) {
     switch (format) {
         case Format::Pdf: return "PDF (una página por diagrama, a tamaño real)";
         case Format::Html: return "HTML (página con índice, diagramas en SVG)";
-        case Format::TikZ: return "LaTeX / TikZ (igual que el lienzo, una sección por diagrama)";
+        case Format::TikZ: return "LaTeX / TikZ — idéntico al lienzo (visual exacto)";
+        case Format::TikZEditable: return "LaTeX / TikZ — editable (nodos y texto real)";
         case Format::PlantUml: return "PlantUML (un bloque @startuml por diagrama)";
         case Format::Mermaid: return "Markdown con Mermaid";
     }
@@ -132,7 +134,8 @@ std::vector<Target> diagrams(const Collection<Package>& models) {
 std::string assemble(Format format, std::string_view projectName, const std::vector<Rendered>& diagrams) {
     switch (format) {
         case Format::Html: return html(projectName, diagrams);
-        case Format::TikZ: return latex(projectName, diagrams);
+        case Format::TikZ:
+        case Format::TikZEditable: return latex(projectName, diagrams);
         case Format::PlantUml: return plantuml(projectName, diagrams);
         case Format::Mermaid: return mermaid(projectName, diagrams);
         case Format::Pdf: break;

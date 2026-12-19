@@ -118,6 +118,8 @@ public:
     std::string tikzPicture(ea::gui::TikzGlyphTable& glyphs);
     // Writes the diagram as a LaTeX/TikZ document; false if the file cannot be written
     bool exportToTikz(const QString& filePath);
+    // Writes the diagram as editable LaTeX/TikZ (real \node/\draw text); false if it cannot be written
+    bool exportToTikzEditable(const QString& filePath);
     bool exportToMermaid(const QString& filePath);
     void exportToPng(const QString& filePath);
     void setShowCanvasTitle(bool show);

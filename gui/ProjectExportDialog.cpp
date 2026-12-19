@@ -37,7 +37,7 @@ ProjectExportDialog::ProjectExportDialog(Repository& repo, QWidget* parent)
     form->setSpacing(8);
     m_format = new QComboBox(this);
     using project_export::Format;
-    for (Format f : {Format::Pdf, Format::Html, Format::TikZ, Format::PlantUml, Format::Mermaid}) {
+    for (Format f : {Format::Pdf, Format::Html, Format::TikZ, Format::TikZEditable, Format::PlantUml, Format::Mermaid}) {
         const auto label = project_export::label(f);
         m_format->addItem(QString::fromUtf8(label.data(), static_cast<qsizetype>(label.size())), static_cast<int>(f));
     }
