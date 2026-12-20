@@ -8,12 +8,17 @@
 #include "EditElementDialog.hpp"
 #include "ea/diagram/DiagramRenderer.hpp"
 #include "ea/diagram/DiagramLayout.hpp"
+#include "ea/validation/ConnectionRules.hpp"
 #include "ea/export/Exporters.hpp"
+#include "ea/model/Attribute.hpp"
+#include "ea/model/Method.hpp"
 #include "ea/editor/FeatureText.hpp"
 #include "ea/core/Utils.hpp"
 #include "ea/diagram/ObjectStyle.hpp"
 #include <QColorDialog>
 #include <QClipboard>
+#include <QDialogButtonBox>
+#include <QListWidget>
 #include <QPageLayout>
 #include <QPageSize>
 #include <QPdfWriter>
@@ -870,9 +875,10 @@ void DiagramView::addNewElement(ea::ObjectType type, const QString& defaultName)
     if (!m_diagram) return;
 
     bool ok = false;
-    QString title = QString("Add %1").arg(QString::fromStdString(to_string(type)));
-    QString name = QInputDialog::getText(this, title, "Element Name:", QLineEdit::Normal,
-                                        defaultName.isEmpty() ? QString("New%1").arg(QString::fromStdString(to_string(type))) : defaultName, &ok);
+    const QString kind = QString::fromStdString(to_string(type));
+    const QString title = QString("Agregar %1").arg(kind);
+    const QString fallback = defaultName.isEmpty() ? QString("Nuevo%1").arg(kind) : defaultName;
+    const QString name = QInputDialog::getText(this, title, "Nombre del elemento:", QLineEdit::Normal, fallback, &ok);
     if (!ok || name.isEmpty()) return;
 
     // Centred in the current view
@@ -1049,19 +1055,72 @@ void DiagramView::dropEvent(QDropEvent* event) {
 void DiagramView::createConnectorBetween(DiagramElementItem* startItem, DiagramElementItem* endItem) {
     if (!startItem || !endItem || startItem == endItem || !m_diagram) return;
 
-    QStringList types = {"Association", "Generalization (Inheritance)", "Realization", "Dependency", "Composition", "Aggregation"};
-    bool ok = false;
-    QString chosen = QInputDialog::getItem(this, "Create Connector", "Connector Type:", types, 0, false, &ok);
-    if (!ok) return;
+    const auto src = m_repo.GetElementByID(startItem->getElementId());
+    const auto dst = m_repo.GetElementByID(endItem->getElementId());
+    if (!src || !dst) return;
 
-    ea::ConnectorType ctype = ea::ConnectorType::Association;
-    if (chosen.startsWith("Generalization")) ctype = ea::ConnectorType::Generalization;
-    else if (chosen == "Realization") ctype = ea::ConnectorType::Realization;
-    else if (chosen == "Dependency") ctype = ea::ConnectorType::Dependency;
-    else if (chosen == "Composition") ctype = ea::ConnectorType::Composition;
-    else if (chosen == "Aggregation") ctype = ea::ConnectorType::Aggregation;
+    const auto lookup = [this](int id) { return m_repo.GetElementByID(id); };
+    const auto suggestions = ea::validation::suggest_connections(*src, *dst, m_diagram->GetType(), lookup);
+    if (suggestions.empty()) {
+        emit editRejected(QString("No hay relaciones UML válidas entre %1 y %2.")
+                              .arg(QString::fromStdString(to_string(src->GetType())),
+                                   QString::fromStdString(to_string(dst->GetType()))));
+        return;
+    }
 
-    addConnector(startItem->getElementId(), endItem->getElementId(), ctype);
+    // Single valid choice (e.g. Actor → UseCase, Note → anything, Activity flow): connect directly in 1 click!
+    if (suggestions.size() == 1) {
+        addConnector(src->GetElementID(), dst->GetElementID(),
+                     suggestions.front().type, QString::fromStdString(suggestions.front().stereotype));
+        return;
+    }
+
+    QDialog dlg(this);
+    dlg.setWindowTitle("Crear relación UML");
+    dlg.setMinimumWidth(420);
+    auto* root = new QVBoxLayout(&dlg);
+    auto* header = new QLabel(
+        QString("<b>%1</b> → <b>%2</b>")
+            .arg(QString::fromStdString(src->GetName()).toHtmlEscaped(),
+                 QString::fromStdString(dst->GetName()).toHtmlEscaped()),
+        &dlg);
+    root->addWidget(header);
+
+    auto* list = new QListWidget(&dlg);
+    for (const auto& s : suggestions) {
+        const QString prefix = s.recommended ? QStringLiteral("★ ") : QStringLiteral("    ");
+        list->addItem(prefix + QString::fromStdString(s.label));
+    }
+    list->setCurrentRow(0);
+    root->addWidget(list, 1);
+
+    auto* hintLbl = new QLabel(&dlg);
+    hintLbl->setWordWrap(true);
+    ea::gui::setThemedStyleSheet(hintLbl, "color: @onSurfaceMuted; font-size: 11.5px; padding: 4px 2px;");
+    root->addWidget(hintLbl);
+
+    auto updateHint = [&](int row) {
+        if (row >= 0 && row < static_cast<int>(suggestions.size())) {
+            hintLbl->setText(QString::fromStdString(suggestions[static_cast<size_t>(row)].hint));
+        }
+    };
+    updateHint(0);
+    connect(list, &QListWidget::currentRowChanged, &dlg, updateHint);
+    connect(list, &QListWidget::itemDoubleClicked, &dlg, &QDialog::accept);
+
+    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dlg);
+    buttons->button(QDialogButtonBox::Ok)->setText("Conectar");
+    buttons->button(QDialogButtonBox::Cancel)->setText("Cancelar");
+    root->addWidget(buttons);
+    connect(buttons, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
+    connect(buttons, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
+
+    if (dlg.exec() != QDialog::Accepted) return;
+    const int row = list->currentRow();
+    if (row < 0 || row >= static_cast<int>(suggestions.size())) return;
+    const auto& chosen = suggestions[static_cast<size_t>(row)];
+    addConnector(src->GetElementID(), dst->GetElementID(),
+                 chosen.type, QString::fromStdString(chosen.stereotype));
 }
 
 bool DiagramView::setSymbolColor(const std::vector<int>& elementIds, SymbolColorPart part, const QColor& color) {
@@ -1172,7 +1231,7 @@ void DiagramView::renameSelection() {
 
 void DiagramView::onAddAttributeRequested(int elementId) {
     bool ok = false;
-    QString name = QInputDialog::getText(this, "Add Attribute", "Attribute name:", QLineEdit::Normal, "newAttr", &ok);
+    QString name = QInputDialog::getText(this, "Añadir atributo", "Nombre del atributo:", QLineEdit::Normal, "nuevoAtributo", &ok);
     if (!ok || name.isEmpty()) return;
     modifyElement(elementId, QString("Añadir atributo %1").arg(name), [&name](ea::Element& elem) {
         elem.GetAttributes().AddNew(name.toStdString(), "int");
@@ -1181,11 +1240,160 @@ void DiagramView::onAddAttributeRequested(int elementId) {
 
 void DiagramView::onAddOperationRequested(int elementId) {
     bool ok = false;
-    QString name = QInputDialog::getText(this, "Add Operation", "Operation name:", QLineEdit::Normal, "newOperation", &ok);
+    QString name = QInputDialog::getText(this, "Añadir operación", "Nombre de la operación:", QLineEdit::Normal, "nuevaOperacion", &ok);
     if (!ok || name.isEmpty()) return;
     modifyElement(elementId, QString("Añadir operación %1").arg(name), [&name](ea::Element& elem) {
         elem.GetMethods().AddNew(name.toStdString(), "void");
     });
+}
+
+void DiagramView::duplicateSelection() {
+    if (!m_diagram || !m_scene) return;
+    std::vector<DiagramElementItem*> selected;
+    for (auto* item : m_scene->selectedItems()) {
+        if (auto* elemItem = dynamic_cast<DiagramElementItem*>(item); elemItem && elemItem->getElement()) {
+            selected.push_back(elemItem);
+        }
+    }
+    if (selected.empty()) return;
+
+    std::vector<std::shared_ptr<ea::editor::AddElementCommand>> addCmds;
+    std::vector<std::shared_ptr<ea::editor::Command>> parts;
+    for (auto* item : selected) {
+        auto src = item->getElement();
+        auto copy = std::make_shared<ea::Element>();
+        copy->SetName(src->GetName() + " (copia)");
+        copy->SetType(src->GetType());
+        copy->SetPackageID(src->GetPackageID() > 0 ? src->GetPackageID() : m_diagram->GetPackageID());
+        copy->SetStereotype(src->GetStereotype());
+        copy->SetNType(src->GetNType());
+        copy->SetNotes(src->GetNotes());
+        copy->SetAbstract(src->IsAbstract());
+        copy->SetStatus(src->GetStatus());
+        copy->SetVersion(src->GetVersion());
+        for (const auto& a : src->GetAttributes()) {
+            if (!a) continue;
+            auto na = std::make_shared<ea::Attribute>(*a);
+            na->SetAttributeID(0);
+            na->SetAttributeGUID({});
+            copy->GetAttributes().AddExisting(na);
+        }
+        for (const auto& m : src->GetMethods()) {
+            if (!m) continue;
+            auto nm = std::make_shared<ea::Method>(*m);
+            nm->SetMethodID(0);
+            nm->SetMethodGUID({});
+            copy->GetMethods().AddExisting(nm);
+        }
+        const auto g = item->geometry();
+        const ElementGeometry placement{g.left + 30, g.top - 30, g.right + 30, g.bottom - 30};
+        auto cmd = std::make_shared<ea::editor::AddElementCommand>(editContext(), copy, placement);
+        addCmds.push_back(cmd);
+        parts.push_back(cmd);
+    }
+
+    if (!run(std::make_shared<ea::editor::CompositeCommand>(std::move(parts), "Duplicar selección"))) return;
+    m_scene->clearSelection();
+    for (const auto& cmd : addCmds) {
+        if (auto* created = elementItem(cmd->elementId())) created->setSelected(true);
+    }
+    emit diagramGeometryCommitted();
+}
+
+void DiagramView::alignSelection(AlignMode mode) {
+    if (!m_diagram || !m_scene) return;
+    std::vector<DiagramElementItem*> items;
+    for (auto* item : m_scene->selectedItems()) {
+        if (auto* e = dynamic_cast<DiagramElementItem*>(item)) items.push_back(e);
+    }
+    if (items.size() < 2) return;
+
+    int minL = items.front()->geometry().left;
+    int maxR = items.front()->geometry().right;
+    int maxTopEA = items.front()->geometry().top;     // screen top = -top
+    int minBotEA = items.front()->geometry().bottom;  // screen bottom = -bottom
+    for (auto* it : items) {
+        const auto g = it->geometry();
+        minL = std::min(minL, g.left);
+        maxR = std::max(maxR, g.right);
+        maxTopEA = std::max(maxTopEA, g.top);
+        minBotEA = std::min(minBotEA, g.bottom);
+    }
+    const int centerX = (minL + maxR) / 2;
+    const int centerYEA = (maxTopEA + minBotEA) / 2;
+
+    std::vector<GeometryChange> changes;
+    for (auto* it : items) {
+        const auto b = it->geometry();
+        const int w = b.width();
+        const int h = b.height();
+        ElementGeometry a = b;
+        switch (mode) {
+            case AlignMode::Left:    a.left = minL; a.right = minL + w; break;
+            case AlignMode::Right:   a.right = maxR; a.left = maxR - w; break;
+            case AlignMode::CenterH: a.left = centerX - w / 2; a.right = a.left + w; break;
+            case AlignMode::Top:     a.top = maxTopEA; a.bottom = maxTopEA - h; break;
+            case AlignMode::Bottom:  a.bottom = minBotEA; a.top = minBotEA + h; break;
+            case AlignMode::CenterV: a.top = centerYEA + h / 2; a.bottom = a.top - h; break;
+        }
+        if (!(a == b)) changes.push_back({it->getElementId(), b, a});
+    }
+    if (!changes.empty() && run(std::make_shared<ea::editor::ChangeGeometryCommand>(editContext(), std::move(changes)))) {
+        emit diagramGeometryCommitted();
+    }
+}
+
+void DiagramView::distributeSelection(bool horizontal) {
+    if (!m_diagram || !m_scene) return;
+    std::vector<DiagramElementItem*> items;
+    for (auto* item : m_scene->selectedItems()) {
+        if (auto* e = dynamic_cast<DiagramElementItem*>(item)) items.push_back(e);
+    }
+    if (items.size() < 3) return;
+
+    std::sort(items.begin(), items.end(), [horizontal](DiagramElementItem* a, DiagramElementItem* b) {
+        const auto ga = a->geometry(), gb = b->geometry();
+        return horizontal ? (ga.left + ga.right) < (gb.left + gb.right)
+                          : (-ga.top - ga.bottom) < (-gb.top - gb.bottom);
+    });
+
+    int span = 0;
+    int sumSizes = 0;
+    if (horizontal) {
+        const int start = items.front()->geometry().left;
+        const int end = items.back()->geometry().right;
+        span = end - start;
+        for (auto* it : items) sumSizes += it->geometry().width();
+    } else {
+        const int start = -items.front()->geometry().top;
+        const int end = -items.back()->geometry().bottom;
+        span = end - start;
+        for (auto* it : items) sumSizes += it->geometry().height();
+    }
+    const double gap = static_cast<double>(span - sumSizes) / static_cast<double>(items.size() - 1);
+
+    std::vector<GeometryChange> changes;
+    double cursor = horizontal ? items.front()->geometry().left : -items.front()->geometry().top;
+    for (size_t i = 0; i < items.size(); ++i) {
+        const auto b = items[i]->geometry();
+        ElementGeometry a = b;
+        if (horizontal) {
+            const int w = b.width();
+            a.left = static_cast<int>(std::lround(cursor));
+            a.right = a.left + w;
+            cursor += w + gap;
+        } else {
+            const int h = b.height();
+            const int topScreen = static_cast<int>(std::lround(cursor));
+            a.top = -topScreen;
+            a.bottom = -(topScreen + h);
+            cursor += h + gap;
+        }
+        if (!(a == b)) changes.push_back({items[i]->getElementId(), b, a});
+    }
+    if (!changes.empty() && run(std::make_shared<ea::editor::ChangeGeometryCommand>(editContext(), std::move(changes)))) {
+        emit diagramGeometryCommitted();
+    }
 }
 
 void DiagramView::applyAutoLayout() {
@@ -1198,16 +1406,53 @@ void DiagramView::applyAutoLayout() {
         before.emplace(id, item->geometry());
     }
 
+    if (isInteractionDiagram()) {
+        std::vector<ea::sequence::MessagePlacement> beforeMsgs;
+        for (const auto& link : m_diagram->GetDiagramLinks()) {
+            if (!link || link->IsHidden()) continue;
+            auto conn = m_repo.GetConnectorByID(link->GetConnectorID());
+            if (conn && conn->GetType() == ea::ConnectorType::Message) {
+                beforeMsgs.push_back({conn->GetConnectorID(),
+                                      {ea::sequence::message_y(*conn), conn->GetSequenceNo()},
+                                      {}});
+            }
+        }
+        if (!ea::DiagramLayout::SequenceLayout(*m_diagram, m_repo)) return;
+
+        std::vector<GeometryChange> changes;
+        for (const auto& obj : m_diagram->GetDiagramObjects()) {
+            if (!obj) continue;
+            auto it = before.find(obj->GetElementID());
+            const auto after = ElementGeometry::of(*obj);
+            if (it != before.end() && !(after == it->second)) changes.push_back({obj->GetElementID(), it->second, after});
+        }
+        for (auto& mp : beforeMsgs) {
+            if (auto conn = m_repo.GetConnectorByID(mp.connectorId)) {
+                mp.after = {ea::sequence::message_y(*conn), conn->GetSequenceNo()};
+            }
+        }
+        std::erase_if(beforeMsgs, [](const auto& m) { return m.before == m.after; });
+
+        std::vector<std::shared_ptr<ea::editor::Command>> parts;
+        if (!changes.empty()) parts.push_back(std::make_shared<ea::editor::ChangeGeometryCommand>(editContext(), std::move(changes)));
+        if (!beforeMsgs.empty()) parts.push_back(std::make_shared<ea::editor::PlaceMessagesCommand>(editContext(), std::move(beforeMsgs), "Ordenar mensajes"));
+        if (parts.empty()) return;
+        if (run(std::make_shared<ea::editor::CompositeCommand>(std::move(parts), "Ordenar secuencia"))) {
+            refreshActivations();
+            m_scene->setSceneRect(m_scene->itemsBoundingRect().adjusted(-200, -200, 400, 400));
+            fitInView();
+            emit diagramGeometryCommitted();
+        }
+        return;
+    }
+
     std::vector<ea::editor::LinkRouteChange> routes;
     for (const auto& link : m_diagram->GetDiagramLinks()) {
         if (link) routes.push_back({link->GetConnectorID(), link->GetPath(), link->GetGeometry(), {}, {}});
     }
 
     // The layout rewrites the DiagramObjects and the bend points; the commands apply them (and can undo them)
-    if (!ea::DiagramLayout::LayeredLayout(*m_diagram, m_repo)) {
-        emit editRejected("El diagrama de secuencia conserva su disposición: el orden vertical de los mensajes es su significado.");
-        return;
-    }
+    if (!ea::DiagramLayout::LayeredLayout(*m_diagram, m_repo)) return;
 
     std::vector<GeometryChange> changes;
     for (const auto& obj : m_diagram->GetDiagramObjects()) {
@@ -1231,7 +1476,11 @@ void DiagramView::applyAutoLayout() {
     if (!changes.empty()) parts.push_back(std::make_shared<ea::editor::ChangeGeometryCommand>(editContext(), std::move(changes)));
     if (!routes.empty()) parts.push_back(std::make_shared<ea::editor::ChangeLinkRoutesCommand>(editContext(), std::move(routes)));
     if (parts.empty()) return;
-    if (run(std::make_shared<ea::editor::CompositeCommand>(std::move(parts), "Diseño automático"))) emit diagramGeometryCommitted();
+    if (run(std::make_shared<ea::editor::CompositeCommand>(std::move(parts), "Diseño automático"))) {
+        m_scene->setSceneRect(m_scene->itemsBoundingRect().adjusted(-200, -200, 400, 400));
+        fitInView();
+        emit diagramGeometryCommitted();
+    }
 }
 
 void DiagramView::onRemoveElementRequested(int elementId) {
@@ -1537,6 +1786,39 @@ void DiagramView::contextMenuEvent(QContextMenuEvent* event) {
     menu.addSeparator();
     auto linkAct = menu.addAction(ea::gui::M3Icons::icon("link"), "Conectar elementos");
     auto copyImgAct = menu.addAction(ea::gui::M3Icons::icon("content_copy"), "Copiar imagen al portapapeles (Ctrl+Shift+C)");
+
+    int selectedElemCount = 0;
+    for (auto* it : m_scene->selectedItems()) {
+        if (dynamic_cast<DiagramElementItem*>(it)) ++selectedElemCount;
+    }
+    QAction* dupAct = nullptr;
+    QAction* alignLeftAct = nullptr;
+    QAction* alignCenterHAct = nullptr;
+    QAction* alignRightAct = nullptr;
+    QAction* alignTopAct = nullptr;
+    QAction* alignCenterVAct = nullptr;
+    QAction* alignBottomAct = nullptr;
+    QAction* distHAct = nullptr;
+    QAction* distVAct = nullptr;
+    if (selectedElemCount >= 1) {
+        dupAct = menu.addAction(ea::gui::M3Icons::icon("content_copy"), "Duplicar selección (Ctrl+D)");
+    }
+    if (selectedElemCount >= 2) {
+        QMenu* alignMenu = menu.addMenu("Alinear y distribuir");
+        alignLeftAct = alignMenu->addAction("Alinear a la izquierda");
+        alignCenterHAct = alignMenu->addAction("Centrar horizontalmente");
+        alignRightAct = alignMenu->addAction("Alinear a la derecha");
+        alignMenu->addSeparator();
+        alignTopAct = alignMenu->addAction("Alinear arriba");
+        alignCenterVAct = alignMenu->addAction("Centrar verticalmente");
+        alignBottomAct = alignMenu->addAction("Alinear abajo");
+        if (selectedElemCount >= 3) {
+            alignMenu->addSeparator();
+            distHAct = alignMenu->addAction("Distribuir horizontalmente");
+            distVAct = alignMenu->addAction("Distribuir verticalmente");
+        }
+    }
+
     menu.addSeparator();
     auto autoFitAct = menu.addAction(ea::gui::M3Icons::icon("view_compact"), "Ajustar tamaño de cajas (Auto-Fit)");
     auto autoLayoutAct = menu.addAction(ea::gui::M3Icons::icon("auto_awesome"), "Ordenar automáticamente (Auto-Layout)");
@@ -1553,6 +1835,24 @@ void DiagramView::contextMenuEvent(QContextMenuEvent* event) {
         startLinkMode();
     } else if (chosen == copyImgAct) {
         copyToClipboard();
+    } else if (chosen == dupAct) {
+        duplicateSelection();
+    } else if (chosen == alignLeftAct) {
+        alignSelection(AlignMode::Left);
+    } else if (chosen == alignCenterHAct) {
+        alignSelection(AlignMode::CenterH);
+    } else if (chosen == alignRightAct) {
+        alignSelection(AlignMode::Right);
+    } else if (chosen == alignTopAct) {
+        alignSelection(AlignMode::Top);
+    } else if (chosen == alignCenterVAct) {
+        alignSelection(AlignMode::CenterV);
+    } else if (chosen == alignBottomAct) {
+        alignSelection(AlignMode::Bottom);
+    } else if (chosen == distHAct) {
+        distributeSelection(true);
+    } else if (chosen == distVAct) {
+        distributeSelection(false);
     } else if (chosen == autoFitAct) {
         autoFitElementSizes();
     } else if (chosen == toggleTitleAct) {
@@ -1574,6 +1874,11 @@ void DiagramView::contextMenuEvent(QContextMenuEvent* event) {
 void DiagramView::keyPressEvent(QKeyEvent* event) {
     if (event->key() == Qt::Key_Escape && m_linkingMode) {
         stopLinkMode();
+        event->accept();
+        return;
+    }
+    if ((event->modifiers() & Qt::ControlModifier) && event->key() == Qt::Key_D) {
+        duplicateSelection();
         event->accept();
         return;
     }

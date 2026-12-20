@@ -121,6 +121,9 @@ signals:
     void exportProjectClicked(); // every diagram of the project, one file each
     void importXmiClicked();
     void autoFitClicked();
+    void duplicateSelectionClicked();
+    void alignSelectionRequested(int mode);
+    void distributeSelectionRequested(bool horizontal);
     void migrateEapClicked();
 
 public slots:

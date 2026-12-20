@@ -144,6 +144,9 @@ private:
     void setupStatusBar();
     void setupTeamSync();
     void updateTeamSyncBadge();
+    void scheduleSuggestionsRefresh();
+    void refreshDiagramSuggestions();
+    void showSuggestionsMenu();
     void scheduleTeamSyncPush();
     void pushTeamSyncIfConnected();
     void reloadFromRemoteSync(const QString& localPath);
@@ -217,6 +220,8 @@ private:
 
     // Barra de estado
     QLabel* m_statusLabel{nullptr};
+    QToolButton* m_suggestionsButton{nullptr};
+    QTimer* m_suggestionsTimer{nullptr};
     QLabel* m_zoomPercentLabel{nullptr};
     QSlider* m_zoomSlider{nullptr};
     QToolButton* m_cloudButton{nullptr};

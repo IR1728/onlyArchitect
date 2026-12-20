@@ -46,6 +46,7 @@
 #include "ea/repository/EapxImporter.hpp"
 #include "ea/repository/EapxWriter.hpp"
 #include "ea/editor/ModelPatternService.hpp"
+#include "ea/validation/DiagramSuggestions.hpp"
 
 namespace {
 
@@ -454,6 +455,15 @@ void MainWindow::connectRibbonCommands() {
     connect(m_ribbonBar, &Ribbon::autoFitClicked, this, [this]() {
         if (auto view = currentDiagramView()) view->autoFitElementSizes();
     });
+    connect(m_ribbonBar, &Ribbon::duplicateSelectionClicked, this, [this]() {
+        if (auto view = currentDiagramView()) view->duplicateSelection();
+    });
+    connect(m_ribbonBar, &Ribbon::alignSelectionRequested, this, [this](int mode) {
+        if (auto view = currentDiagramView()) view->alignSelection(static_cast<DiagramView::AlignMode>(mode));
+    });
+    connect(m_ribbonBar, &Ribbon::distributeSelectionRequested, this, [this](bool horizontal) {
+        if (auto view = currentDiagramView()) view->distributeSelection(horizontal);
+    });
     connect(m_ribbonBar, &Ribbon::migrateEapClicked, this, &MainWindow::onTransferEapToQeaTriggered);
     connect(m_ribbonBar, &Ribbon::exportTikzClicked, this, &MainWindow::onExportTikzTriggered);
     connect(m_ribbonBar, &Ribbon::exportMermaidClicked, this, &MainWindow::onExportMermaidTriggered);
@@ -625,6 +635,20 @@ void MainWindow::setupStatusBar() {
     // the label. Keep the label hidden for as long as any temporary message is on screen.
     connect(bar, &QStatusBar::messageChanged, m_statusLabel,
             [label = m_statusLabel](const QString& message) { label->setVisible(message.isEmpty()); });
+
+    // Live non-intrusive UML quality suggestions badge
+    m_suggestionsButton = new QToolButton(this);
+    m_suggestionsButton->setText("✓ UML limpio");
+    m_suggestionsButton->setToolTip("Sugerencias de calidad UML para el diagrama activo (clic para ver y corregir)");
+    m_suggestionsButton->setAutoRaise(true);
+    m_suggestionsButton->setVisible(false);
+    connect(m_suggestionsButton, &QToolButton::clicked, this, &MainWindow::showSuggestionsMenu);
+    bar->addPermanentWidget(m_suggestionsButton);
+
+    m_suggestionsTimer = new QTimer(this);
+    m_suggestionsTimer->setSingleShot(true);
+    m_suggestionsTimer->setInterval(250);
+    connect(m_suggestionsTimer, &QTimer::timeout, this, &MainWindow::refreshDiagramSuggestions);
 
     // Zoom controls with live percentage
     auto zoomMinus = new QLabel("—", this);
@@ -911,6 +935,7 @@ void MainWindow::switchWorkspace(int index) {
     } else if (index == WorkspacePlanner) {
         m_plannerWidget->refreshFromRepository();
     }
+    scheduleSuggestionsRefresh();
 }
 
 DiagramView* MainWindow::currentDiagramView() const {
@@ -1619,7 +1644,10 @@ void MainWindow::onDiagramDoubleClicked(int diagramId) {
                 statusBar()->showMessage("Elemento(s) eliminado(s) permanentemente del modelo.", 4000);
             }
         });
-        connect(view, &DiagramView::diagramGeometryCommitted, this, &MainWindow::scheduleTeamSyncPush);
+        connect(view, &DiagramView::diagramGeometryCommitted, this, [this]() {
+            scheduleTeamSyncPush();
+            scheduleSuggestionsRefresh();
+        });
         connect(view, &DiagramView::cursorMovedInScene, this, [this](int diagId, const QPointF& pos) {
             if (!m_applyingRemoteSync && m_syncClient && m_syncClient->isConnected()) {
                 m_syncClient->sendCursorMove(diagId, static_cast<float>(pos.x()), static_cast<float>(pos.y()));
@@ -1714,6 +1742,7 @@ void MainWindow::setupUndoRedo() {
             if (m_zoomPercentLabel) m_zoomPercentLabel->setText(QString("%1%").arg(percent));
         }
         showPaletteFor(view);
+        scheduleSuggestionsRefresh();
     });
 
     // Feedback in the status bar after each undo/redo + trigger debounced LAN sync on any canvas command
@@ -1723,6 +1752,7 @@ void MainWindow::setupUndoRedo() {
         QString msg = stack->canUndo() ? QString("Último cambio: %1").arg(stack->undoText()) : QString("Sin cambios pendientes");
         statusBar()->showMessage(msg, 2500);
         scheduleTeamSyncPush();
+        scheduleSuggestionsRefresh();
     });
 }
 
@@ -1950,6 +1980,76 @@ ea::validation::ValidationReport MainWindow::validateModel() {
     return report;
 }
 
+void MainWindow::scheduleSuggestionsRefresh() {
+    if (m_suggestionsTimer) m_suggestionsTimer->start();
+}
+
+void MainWindow::refreshDiagramSuggestions() {
+    if (!m_suggestionsButton) return;
+    auto* view = (m_workspaceStack && m_workspaceStack->currentIndex() == WorkspaceDiagram) ? currentDiagramView() : nullptr;
+    if (!view || !view->getDiagram() || !m_repo.IsOpen()) {
+        m_suggestionsButton->setVisible(false);
+        return;
+    }
+
+    const auto items = ea::validation::analyze_diagram(*view->getDiagram(), m_repo);
+    int warnings = 0;
+    for (const auto& s : items) {
+        if (s.severity == ea::validation::SuggestionSeverity::Warning) ++warnings;
+    }
+    m_suggestionsButton->setVisible(true);
+    if (items.empty()) {
+        m_suggestionsButton->setText("✓ UML limpio");
+        ea::gui::setThemedStyleSheet(m_suggestionsButton,
+            "QToolButton { color: @success; font-size: 10.5px; font-weight: 600; padding: 1px 8px; border: none; }"
+            "QToolButton:hover { color: @primary; }");
+    } else if (warnings > 0) {
+        m_suggestionsButton->setText(items.size() == 1 ? QString("⚠ 1 sugerencia")
+                                                       : QString("⚠ %1 sugerencias").arg(items.size()));
+        ea::gui::setThemedStyleSheet(m_suggestionsButton,
+            "QToolButton { color: @warning; font-size: 10.5px; font-weight: 700; padding: 1px 8px; border: none; }"
+            "QToolButton:hover { color: @primary; }");
+    } else {
+        m_suggestionsButton->setText(items.size() == 1 ? QString("💡 1 sugerencia")
+                                                       : QString("💡 %1 sugerencias").arg(items.size()));
+        ea::gui::setThemedStyleSheet(m_suggestionsButton,
+            "QToolButton { color: @primary; font-size: 10.5px; font-weight: 600; padding: 1px 8px; border: none; }"
+            "QToolButton:hover { color: @onSurface; }");
+    }
+}
+
+void MainWindow::showSuggestionsMenu() {
+    auto* view = currentDiagramView();
+    if (!view || !view->getDiagram() || !m_repo.IsOpen()) return;
+    const auto items = ea::validation::analyze_diagram(*view->getDiagram(), m_repo);
+    QMenu menu(this);
+    if (items.empty()) {
+        auto* ok = menu.addAction("✓ Sin sugerencias pendientes en este diagrama");
+        ok->setEnabled(false);
+    } else {
+        for (const auto& s : items) {
+            const QString icon = (s.severity == ea::validation::SuggestionSeverity::Warning) ? QStringLiteral("⚠ ") : QStringLiteral("💡 ");
+            auto* act = menu.addAction(icon + QString::fromStdString(s.title));
+            act->setToolTip(QString::fromStdString(s.detail));
+            connect(act, &QAction::triggered, this, [view, s]() {
+                if (!view) return;
+                if (s.quickFix == ea::validation::SuggestionQuickFix::AutoLayout) {
+                    view->applyAutoLayout();
+                } else if (s.elementId > 0) {
+                    if (auto* item = view->elementItem(s.elementId)) {
+                        view->scene()->clearSelection();
+                        item->setSelected(true);
+                        view->centerOn(item);
+                    }
+                } else if (s.connectorId > 0) {
+                    view->editConnector(s.connectorId);
+                }
+            });
+        }
+    }
+    menu.exec(m_suggestionsButton->mapToGlobal(QPoint(0, -menu.sizeHint().height())));
+}
+
 void MainWindow::onModelChanged() {
     // The repository keeps its package tree in sync, so redrawing the Model Explorer is enough
     m_treeWidget->populateTree();
@@ -1958,6 +2058,7 @@ void MainWindow::onModelChanged() {
         updateWindowTitle();
     }
     scheduleTeamSyncPush();
+    scheduleSuggestionsRefresh();
 }
 
 void MainWindow::onTabCloseRequested(int index) {

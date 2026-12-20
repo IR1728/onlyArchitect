@@ -62,4 +62,19 @@ bool has_end_multiplicity(ConnectorType type);
 // so that end is "1" or "0..1" (UML 2.5.1 §9.5.3)
 RuleVerdict check_composite_end(const std::string& multiplicity);
 
+// Smart UML connector suggestion for a source → target pair in a given diagram context
+struct ConnectorSuggestion {
+    ConnectorType type{ConnectorType::Association};
+    std::string stereotype;
+    std::string label;
+    std::string hint;
+    bool recommended{false};
+};
+
+// Returns ordered, rule-validated connector suggestions between `source` and `target`.
+// Every returned item passes check_new_connection(...).
+std::vector<ConnectorSuggestion> suggest_connections(const Element& source, const Element& target,
+                                                     DiagramType diagramType,
+                                                     const ElementLookup& lookup = {});
+
 } // namespace ea::validation

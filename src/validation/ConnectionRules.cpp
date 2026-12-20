@@ -357,4 +357,100 @@ RuleVerdict check_composite_end(const std::string& multiplicity) {
     return RuleVerdict::ok();
 }
 
+std::vector<ConnectorSuggestion> suggest_connections(const Element& source, const Element& target,
+                                                     DiagramType diagramType,
+                                                     const ElementLookup& lookup) {
+    const ObjectType s = type_of(source);
+    const ObjectType t = type_of(target);
+    std::vector<ConnectorSuggestion> candidates;
+    auto push = [&](ConnectorType type, std::string st, std::string label, std::string hint, bool rec = false) {
+        candidates.push_back({type, std::move(st), std::move(label), std::move(hint), rec});
+    };
+
+    if (is_annotation(s) || is_annotation(t)) {
+        push(ConnectorType::NoteLink, "", "Enlace de nota (Note Link)",
+             "Vincula un comentario o nota aclaratoria con el elemento.", true);
+    } else if (diagramType == DiagramType::Sequence || diagramType == DiagramType::Communication) {
+        push(ConnectorType::Message, "", "Mensaje síncrono",
+             "Invoca una operación o interacción entre las dos líneas de vida.", true);
+    } else if (diagramType == DiagramType::Activity ||
+               (is_activity_node(s) && is_activity_node(t) && s != ObjectType::Unknown && t != ObjectType::Unknown &&
+                s != ObjectType::State && t != ObjectType::State)) {
+        push(ConnectorType::ControlFlow, "", "Flujo de control",
+             "Indica el orden de ejecución entre acciones, decisiones o barras Fork/Join.", true);
+        push(ConnectorType::ObjectFlow, "", "Flujo de objetos",
+             "Representa datos o artefactos que viajan entre nodos de actividad.");
+    } else if (diagramType == DiagramType::Statechart ||
+               (is_state_vertex(s) && is_state_vertex(t) && s != ObjectType::Unknown && t != ObjectType::Unknown)) {
+        push(ConnectorType::Transition, "", "Transición de estado",
+             "Cambia de estado al ocurrir un evento o cumplirse una guarda.", true);
+    } else if ((s == ObjectType::Actor && t == ObjectType::UseCase) || (s == ObjectType::UseCase && t == ObjectType::Actor)) {
+        push(ConnectorType::Association, "", "Asociación",
+             "El actor interactúa directamente con este caso de uso.", true);
+    } else if (s == ObjectType::UseCase && t == ObjectType::UseCase) {
+        push(ConnectorType::UseCaseLink, "include", "«include» (Inclusión)",
+             "El caso de uso origen siempre ejecuta el caso de uso destino.", true);
+        push(ConnectorType::UseCaseLink, "extend", "«extend» (Extensión)",
+             "El caso de uso origen amplía opcionalmente el comportamiento del destino.");
+        push(ConnectorType::Generalization, "", "Generalización",
+             "Un caso de uso especializa a otro más general.");
+    } else if (s == ObjectType::Actor && t == ObjectType::Actor) {
+        push(ConnectorType::Generalization, "", "Generalización (Herencia)",
+             "Un actor hereda los casos de uso y permisos del actor general.", true);
+    } else if (s == ObjectType::Package && t == ObjectType::Package) {
+        push(ConnectorType::PackageImport, "", "Importación de paquete («import»)",
+             "Permite acceder al contenido del paquete destino.", true);
+        push(ConnectorType::PackageMerge, "", "Fusión de paquete («merge»)",
+             "Combina definiciones de dos paquetes relacionados.");
+        push(ConnectorType::Dependency, "", "Dependencia",
+             "Cambios en el paquete destino pueden afectar al origen.");
+    } else if ((s == ObjectType::Class || s == ObjectType::Component) && t == ObjectType::Interface) {
+        push(ConnectorType::Realization, "", "Realización (Implementa)",
+             "El origen implementa el contrato definido por la interfaz.", true);
+        push(ConnectorType::Dependency, "", "Dependencia (Usa)",
+             "El origen utiliza la interfaz sin implementarla.");
+    } else if (s == ObjectType::Interface && t == ObjectType::Interface) {
+        push(ConnectorType::Generalization, "", "Generalización (Extiende)",
+             "La interfaz origen hereda operaciones de la interfaz destino.", true);
+        push(ConnectorType::Dependency, "", "Dependencia",
+             "La interfaz origen hace referencia a la interfaz destino.");
+    } else if (s == ObjectType::Component && t == ObjectType::Component) {
+        push(ConnectorType::Dependency, "", "Dependencia",
+             "El componente origen consume servicios del componente destino.", true);
+        push(ConnectorType::Assembly, "", "Ensamblaje (Assembly)",
+             "Conecta una interfaz requerida con una provista.");
+        push(ConnectorType::Association, "", "Asociación",
+             "Relación estructural entre dos componentes.");
+    } else if (is_one_of(s, {ObjectType::Node, ObjectType::Device, ObjectType::ExecutionEnvironment}) ||
+               is_one_of(t, {ObjectType::Node, ObjectType::Device, ObjectType::ExecutionEnvironment})) {
+        push(ConnectorType::Association, "", "Ruta de comunicación",
+             "Canal físico o de red entre nodos (ej. HTTPS/TLS, SQL/TCP).", true);
+        push(ConnectorType::Dependency, "", "Dependencia / Despliegue",
+             "Relación de despliegue o uso entre artefacto y nodo.");
+    } else {
+        // Class-to-Class & general structural fallback
+        push(ConnectorType::Association, "", "Asociación",
+             "Relación estructural entre instancias (permite multiplicidades 1, 0..*, 1..*).", true);
+        push(ConnectorType::Composition, "", "Composición (◆)",
+             "Todo-parte fuerte: si el todo se elimina, la parte también.");
+        push(ConnectorType::Aggregation, "", "Agregación (◇)",
+             "Todo-parte débil: la parte puede existir independientemente del todo.");
+        push(ConnectorType::Generalization, "", "Generalización (Herencia)",
+             "La subclase origen hereda atributos y operaciones de la superclase destino.");
+        push(ConnectorType::Dependency, "", "Dependencia",
+             "El origen usa temporalmente al destino (parámetro, variable local, etc.).");
+        push(ConnectorType::Realization, "", "Realización",
+             "El origen implementa el comportamiento especificado por el destino.");
+    }
+
+    std::vector<ConnectorSuggestion> valid;
+    valid.reserve(candidates.size());
+    for (auto& c : candidates) {
+        if (check_new_connection(c.type, source, target, lookup)) {
+            valid.push_back(std::move(c));
+        }
+    }
+    return valid;
+}
+
 } // namespace ea::validation

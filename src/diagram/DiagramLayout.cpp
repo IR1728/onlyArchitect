@@ -2,7 +2,9 @@
 #include <algorithm>
 #include "ea/core/Utils.hpp"
 #include "ea/diagram/LayeredLayout.hpp"
+#include "ea/diagram/SequenceModel.hpp"
 #include <cmath>
+#include <limits>
 #include <unordered_map>
 #include <vector>
 
@@ -27,33 +29,44 @@ void DiagramLayout::Layout(Diagram& diagram, Repository& repo, LayoutAlgorithm a
 
 void DiagramLayout::GridLayout(Diagram& diagram, int columns, int cell_w, int cell_h) {
     if (columns <= 0) columns = 4;
-    int row = 0;
-    int col = 0;
-    int start_x = 50;
-    int start_y = -50;
+    std::vector<std::shared_ptr<DiagramObject>> items;
+    for (const auto& obj : diagram.GetDiagramObjects()) {
+        if (obj) items.push_back(obj);
+    }
+    if (items.empty()) return;
 
-    for (size_t i = 0; i < diagram.GetDiagramObjects().size(); ++i) {
-        const auto& obj = diagram.GetDiagramObjects()[i];
-        if (!obj) continue;
+    const int cols = std::max(1, std::min(columns, static_cast<int>(items.size())));
+    const int rows = (static_cast<int>(items.size()) + cols - 1) / cols;
+    std::vector<int> colW(static_cast<size_t>(cols), cell_w);
+    std::vector<int> rowH(static_cast<size_t>(rows), cell_h);
 
-        int w = obj->GetWidth() > 0 ? obj->GetWidth() : 120;
-        int h = obj->GetHeight() > 0 ? obj->GetHeight() : 80;
+    for (size_t i = 0; i < items.size(); ++i) {
+        const int r = static_cast<int>(i) / cols;
+        const int c = static_cast<int>(i) % cols;
+        const int w = items[i]->GetWidth() > 0 ? items[i]->GetWidth() : 120;
+        const int h = items[i]->GetHeight() > 0 ? items[i]->GetHeight() : 80;
+        colW[static_cast<size_t>(c)] = std::max(colW[static_cast<size_t>(c)], w);
+        rowH[static_cast<size_t>(r)] = std::max(rowH[static_cast<size_t>(r)], h);
+    }
 
-        int left = start_x + col * (cell_w + 40);
-        int top = start_y - row * (cell_h + 40);
-        int right = left + w;
-        int bottom = top - h;
+    constexpr int Gap = 60;
+    std::vector<int> colX(static_cast<size_t>(cols), 40);
+    for (int c = 1; c < cols; ++c) colX[static_cast<size_t>(c)] = colX[static_cast<size_t>(c - 1)] + colW[static_cast<size_t>(c - 1)] + Gap;
+    std::vector<int> rowY(static_cast<size_t>(rows), 40);
+    for (int r = 1; r < rows; ++r) rowY[static_cast<size_t>(r)] = rowY[static_cast<size_t>(r - 1)] + rowH[static_cast<size_t>(r - 1)] + Gap;
 
-        obj->SetLeft(left);
-        obj->SetTop(top);
-        obj->SetRight(right);
-        obj->SetBottom(bottom);
+    for (size_t i = 0; i < items.size(); ++i) {
+        const int r = static_cast<int>(i) / cols;
+        const int c = static_cast<int>(i) % cols;
+        const int w = items[i]->GetWidth() > 0 ? items[i]->GetWidth() : 120;
+        const int h = items[i]->GetHeight() > 0 ? items[i]->GetHeight() : 80;
 
-        col++;
-        if (col >= columns) {
-            col = 0;
-            row++;
-        }
+        const int left = colX[static_cast<size_t>(c)];
+        const int top = -rowY[static_cast<size_t>(r)];
+        items[i]->SetLeft(left);
+        items[i]->SetTop(top);
+        items[i]->SetRight(left + w);
+        items[i]->SetBottom(top - h);
     }
 }
 
@@ -88,10 +101,9 @@ void DiagramLayout::ForceDirectedLayout(Diagram& diagram, Repository& repo, int 
 
     if (nodes.empty()) return;
 
-    // Simulation parameters
-    const double k_repulse = 40000.0;
+    // Box-size-aware simulation parameters
+    const double k_repulse = 65000.0;
     const double k_spring = 0.05;
-    const double desired_dist = 220.0;
     const double damping = 0.85;
 
     for (int iter = 0; iter < iterations; ++iter) {
@@ -100,11 +112,17 @@ void DiagramLayout::ForceDirectedLayout(Diagram& diagram, Repository& repo, int 
             for (size_t j = i + 1; j < nodes.size(); ++j) {
                 double dx = nodes[i].x - nodes[j].x;
                 double dy = nodes[i].y - nodes[j].y;
+                if (std::abs(dx) < 1.0 && std::abs(dy) < 1.0) {
+                    dx = 10.0 * static_cast<double>(j - i);
+                    dy = 5.0;
+                }
                 double dist_sq = dx * dx + dy * dy;
-                if (dist_sq < 100.0) dist_sq = 100.0; // Avoid div by zero
+                if (dist_sq < 100.0) dist_sq = 100.0;
                 double dist = std::sqrt(dist_sq);
 
+                const double minSpan = (nodes[i].width + nodes[j].width + nodes[i].height + nodes[j].height) * 0.25 + 60.0;
                 double force = k_repulse / dist_sq;
+                if (dist < minSpan) force *= 1.8;
                 double fx = (dx / dist) * force;
                 double fy = (dy / dist) * force;
 
@@ -115,7 +133,7 @@ void DiagramLayout::ForceDirectedLayout(Diagram& diagram, Repository& repo, int 
             }
         }
 
-        // 2. Attraction along connectors
+        // 2. Attraction along connectors (desired distance respects both box sizes)
         for (size_t i = 0; i < diagram.GetDiagramLinks().size(); ++i) {
             const auto& link = diagram.GetDiagramLinks()[i];
             if (!link) continue;
@@ -134,8 +152,8 @@ void DiagramLayout::ForceDirectedLayout(Diagram& diagram, Repository& repo, int 
             double dist = std::sqrt(dx * dx + dy * dy);
             if (dist < 1.0) dist = 1.0;
 
-            double displacement = dist - desired_dist;
-            double force = k_spring * displacement;
+            const double desired = std::max(220.0, (n1.width + n2.width) * 0.5 + 70.0);
+            double force = k_spring * (dist - desired);
             double fx = (dx / dist) * force;
             double fy = (dy / dist) * force;
 
@@ -154,17 +172,53 @@ void DiagramLayout::ForceDirectedLayout(Diagram& diagram, Repository& repo, int 
         }
     }
 
-    // Write back to DiagramObjects
-    for (const auto& n : nodes) {
-        int left = static_cast<int>(n.x - n.width / 2.0);
-        int right = static_cast<int>(n.x + n.width / 2.0);
-        int top = static_cast<int>(n.y + n.height / 2.0);
-        int bottom = static_cast<int>(n.y - n.height / 2.0);
+    // 4. Short overlap-separation pass so boxes never sit on top of each other
+    constexpr double Pad = 30.0;
+    for (int pass = 0; pass < 12; ++pass) {
+        bool anyOverlap = false;
+        for (size_t i = 0; i < nodes.size(); ++i) {
+            for (size_t j = i + 1; j < nodes.size(); ++j) {
+                const double overlapX = (nodes[i].width + nodes[j].width) * 0.5 + Pad - std::abs(nodes[i].x - nodes[j].x);
+                const double overlapY = (nodes[i].height + nodes[j].height) * 0.5 + Pad - std::abs(nodes[i].y - nodes[j].y);
+                if (overlapX > 0 && overlapY > 0) {
+                    anyOverlap = true;
+                    if (overlapX < overlapY) {
+                        const double push = overlapX * 0.5 + 1.0;
+                        const double dir = nodes[i].x <= nodes[j].x ? -1.0 : 1.0;
+                        nodes[i].x += dir * push;
+                        nodes[j].x -= dir * push;
+                    } else {
+                        const double push = overlapY * 0.5 + 1.0;
+                        const double dir = nodes[i].y <= nodes[j].y ? -1.0 : 1.0;
+                        nodes[i].y += dir * push;
+                        nodes[j].y -= dir * push;
+                    }
+                }
+            }
+        }
+        if (!anyOverlap) break;
+    }
 
+    // 5. Normalize origin to (minLeft = 40, maxTop = -40) and snap to 10px grid
+    double minLeft = std::numeric_limits<double>::max();
+    double maxTop = -std::numeric_limits<double>::max();
+    for (const auto& n : nodes) {
+        minLeft = std::min(minLeft, n.x - n.width * 0.5);
+        maxTop = std::max(maxTop, n.y + n.height * 0.5);
+    }
+    const double shiftX = 40.0 - minLeft;
+    const double shiftY = -40.0 - maxTop;
+    auto snap10 = [](double v) { return static_cast<int>(std::lround(v / 10.0) * 10); };
+
+    for (const auto& n : nodes) {
+        const int w = static_cast<int>(std::lround(n.width));
+        const int h = static_cast<int>(std::lround(n.height));
+        const int left = snap10(n.x - n.width * 0.5 + shiftX);
+        const int top = snap10(n.y + n.height * 0.5 + shiftY);
         n.dobj->SetLeft(left);
-        n.dobj->SetRight(right);
+        n.dobj->SetRight(left + w);
         n.dobj->SetTop(top);
-        n.dobj->SetBottom(bottom);
+        n.dobj->SetBottom(top - h);
     }
 }
 
@@ -230,16 +284,19 @@ bool DiagramLayout::LayeredLayout(Diagram& diagram, Repository& repo) {
     std::vector<layout::LayoutNode> nodes;
     for (size_t i = 0; i < boxes.size(); ++i) {
         const auto& b = boxes[i];
-        // The smallest container that encloses this symbol is drawn around it
+        const int bArea = std::max(1, b.right - b.left) * std::max(1, b.bottom - b.top);
+        const int cx = (b.left + b.right) / 2;
+        const int cy = (b.top + b.bottom) / 2;
+        // The smallest container enclosing this symbol's center is drawn around it
+        // (keeps children nested even if they poke slightly across a boundary edge).
         int parent = 0;
         long long parentArea = -1;
         for (size_t j = 0; j < boxes.size(); ++j) {
             const auto& c = boxes[j];
             if (i == j || !c.container) continue;
             const long long area = 1LL * (c.right - c.left) * (c.bottom - c.top);
-            const bool encloses = c.left <= b.left && c.right >= b.right && c.top <= b.top && c.bottom >= b.bottom &&
-                                  area > 1LL * (b.right - b.left) * (b.bottom - b.top);
-            if (encloses && (parentArea < 0 || area < parentArea)) {
+            const bool centerInside = cx >= c.left && cx <= c.right && cy >= c.top && cy <= c.bottom && area > bArea;
+            if (centerInside && (parentArea < 0 || area < parentArea)) {
                 parent = c.obj->GetElementID();
                 parentArea = area;
             }
@@ -258,7 +315,13 @@ bool DiagramLayout::LayeredLayout(Diagram& diagram, Repository& repo) {
         links[link->GetConnectorID()] = link;
     }
 
-    const auto result = layout::layered_layout(nodes, edges);
+    layout::LayoutOptions opts;
+    const DiagramType dt = diagram.GetType();
+    opts.leftToRight = (dt == DiagramType::UseCase || dt == DiagramType::Activity ||
+                        dt == DiagramType::Statechart || dt == DiagramType::Component ||
+                        dt == DiagramType::Deployment);
+
+    const auto result = layout::layered_layout(nodes, edges, opts);
     std::unordered_map<int, const layout::NodePlacement*> placed;
     for (const auto& p : result.nodes) placed[p.id] = &p;
     for (const auto& b : boxes) {
@@ -275,6 +338,67 @@ bool DiagramLayout::LayeredLayout(Diagram& diagram, Repository& repo) {
         if (it == links.end()) continue;
         it->second->SetPath(layout::to_ea_path(r.points));
         it->second->SetGeometry(without_anchors(it->second->GetGeometry()));
+    }
+    return true;
+}
+
+bool DiagramLayout::SequenceLayout(Diagram& diagram, Repository& repo) {
+    if (diagram.GetType() != DiagramType::Sequence && diagram.GetType() != DiagramType::Communication &&
+        diagram.GetType() != DiagramType::Timing) {
+        return false;
+    }
+
+    std::vector<std::shared_ptr<DiagramObject>> lifelines;
+    for (const auto& obj : diagram.GetDiagramObjects()) {
+        if (!obj) continue;
+        auto elem = repo.GetElementByID(obj->GetElementID());
+        if (elem && sequence::is_lifeline_kind(elem->GetType())) {
+            lifelines.push_back(obj);
+        }
+    }
+    if (lifelines.empty()) return false;
+
+    std::stable_sort(lifelines.begin(), lifelines.end(), [](const auto& a, const auto& b) {
+        return a->GetLeft() < b->GetLeft();
+    });
+
+    std::vector<std::shared_ptr<Connector>> messages;
+    for (const auto& link : diagram.GetDiagramLinks()) {
+        if (!link || link->IsHidden()) continue;
+        auto conn = repo.GetConnectorByID(link->GetConnectorID());
+        if (conn && conn->GetType() == ConnectorType::Message) {
+            messages.push_back(conn);
+        }
+    }
+    std::stable_sort(messages.begin(), messages.end(), [](const auto& a, const auto& b) {
+        if (a->GetSequenceNo() != b->GetSequenceNo()) return a->GetSequenceNo() < b->GetSequenceNo();
+        return sequence::message_y(*a) < sequence::message_y(*b);
+    });
+
+    constexpr int TopY = 48;
+    constexpr int FirstMsgY = 140;
+    constexpr int MsgStep = 52;
+    constexpr int StartX = 60;
+    constexpr int LifelineGap = 90;
+
+    int lastMsgY = FirstMsgY;
+    for (size_t i = 0; i < messages.size(); ++i) {
+        const int y = FirstMsgY + static_cast<int>(i) * MsgStep;
+        messages[i]->SetSequenceNo(static_cast<int>(i) + 1);
+        sequence::set_message_y(*messages[i], y);
+        messages[i]->SetDiagramID(diagram.GetDiagramID());
+        lastMsgY = y;
+    }
+
+    const int lifelineHeight = std::max(340, lastMsgY + 60 - TopY);
+    int cursorX = StartX;
+    for (const auto& obj : lifelines) {
+        const int w = std::max(obj->GetWidth(), 90);
+        obj->SetLeft(cursorX);
+        obj->SetRight(cursorX + w);
+        obj->SetTop(-TopY);
+        obj->SetBottom(-(TopY + lifelineHeight));
+        cursorX += w + LifelineGap;
     }
     return true;
 }

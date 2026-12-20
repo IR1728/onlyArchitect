@@ -26,6 +26,8 @@
 #include "gui/NewDiagramDialog.hpp"
 #include "gui/ProjectExport.hpp"
 #include "ea/editor/ModelPatternService.hpp"
+#include "ea/validation/ConnectionRules.hpp"
+#include "ea/validation/DiagramSuggestions.hpp"
 #include "ea/repository/EapxImporter.hpp"
 
 int main(int argc, char* argv[]) {
@@ -339,6 +341,71 @@ int main(int argc, char* argv[]) {
         assert(rep.written && rep.exported == 9 && !rep.pngFolderPath.isEmpty());
         assert(QDir(rep.pngFolderPath).entryList({"*.png"}, QDir::Files).size() == 9);
         std::cout << "  - Plantillas UV (4 vistas SAD + 5 ejemplos), PDF rápido, portapapeles y carpeta PNG: OK\n";
+
+        // Bloque 3 verification: smart connector suggestions, diagram quality tips, duplicate/align/distribute, and Auto-Layout
+        {
+            ea::Element actor, uc, cls, iface;
+            actor.SetElementID(1); actor.SetType(ea::ObjectType::Actor); actor.SetName("Usuario");
+            uc.SetElementID(2); uc.SetType(ea::ObjectType::UseCase); uc.SetName("Comprar");
+            cls.SetElementID(3); cls.SetType(ea::ObjectType::Class); cls.SetName("Repo");
+            iface.SetElementID(4); iface.SetType(ea::ObjectType::Interface); iface.SetName("IRepo");
+            const auto auc = ea::validation::suggest_connections(actor, uc, ea::DiagramType::UseCase);
+            assert(auc.size() == 1 && auc.front().type == ea::ConnectorType::Association);
+            const auto ci = ea::validation::suggest_connections(cls, iface, ea::DiagramType::Logical);
+            assert(!ci.empty() && ci.front().type == ea::ConnectorType::Realization && ci.front().recommended);
+
+            // Quality suggestions: messy diagram with empty class + overlap + unconnected actor
+            const int pkgId = uvRepo.GetModels().GetAt(0)->GetPackageID();
+            auto messy = uvRepo.CreateDiagram(pkgId, "SugerenciasTest", ea::DiagramType::Logical);
+            DiagramView mv(messy, uvRepo);
+            const int id1 = mv.addElement(ea::ObjectType::Class, "A", QPointF(100, 100));
+            const int id2 = mv.addElement(ea::ObjectType::Class, "B", QPointF(110, 110)); // overlaps A
+            assert(id1 > 0 && id2 > 0);
+            const auto tips = ea::validation::analyze_diagram(*messy, uvRepo);
+            bool sawOverlap = false, sawEmpty = false;
+            for (const auto& t : tips) {
+                if (t.title.find("encimados") != std::string::npos) sawOverlap = true;
+                if (t.title.find("sin atributos") != std::string::npos) sawEmpty = true;
+            }
+            assert(sawOverlap && sawEmpty);
+
+            // Duplicate (Ctrl+D), align & distribute
+            mv.elementItem(id1)->setSelected(true);
+            mv.elementItem(id2)->setSelected(false);
+            mv.duplicateSelection();
+            assert(messy->GetDiagramObjects().size() == 3);
+            for (auto* it : mv.scene()->items()) {
+                if (auto* e = dynamic_cast<DiagramElementItem*>(it)) e->setSelected(true);
+            }
+            mv.alignSelection(DiagramView::AlignMode::Top);
+            mv.distributeSelection(true);
+            const int yTop0 = mv.elementItem(id1)->geometry().top;
+            const int yTop1 = mv.elementItem(id2)->geometry().top;
+            assert(yTop0 == yTop1);
+
+            // Visual Auto-Layout before/after verification when screenshot dir is provided
+            if (!shotDir.isEmpty()) {
+                auto ucRes = ea::editor::ModelPatternService::instantiateById(uvRepo, 0, "act_paralelo");
+                auto ucDiag = uvRepo.GetDiagramByID(ucRes.diagramId);
+                DiagramView av(ucDiag, uvRepo);
+                av.exportToPng(shotDir + "/10_autolayout_actividad_antes.png");
+                av.applyAutoLayout();
+                av.exportToPng(shotDir + "/11_autolayout_actividad_despues.png");
+
+                auto clsRes = ea::editor::ModelPatternService::instantiateById(uvRepo, 0, "cls_mvc_capas");
+                auto clsDiag = uvRepo.GetDiagramByID(clsRes.diagramId);
+                DiagramView cv(clsDiag, uvRepo);
+                cv.applyAutoLayout();
+                cv.exportToPng(shotDir + "/12_autolayout_clases_mvc.png");
+
+                auto seqRes = ea::editor::ModelPatternService::instantiateById(uvRepo, 0, "seq_bce");
+                auto seqDiag = uvRepo.GetDiagramByID(seqRes.diagramId);
+                DiagramView sv(seqDiag, uvRepo);
+                sv.applyAutoLayout();
+                sv.exportToPng(shotDir + "/13_autolayout_secuencia.png");
+            }
+            std::cout << "  - Bloque 3 (suggest_connections, analyze_diagram, Duplicar, Alinear, Distribuir, Auto-Layout): OK\n";
+        }
     }
     // The MainWindow slot opens a modal file dialog; detach it and count the signal instead
     QObject::disconnect(ribbon, &ea::gui::RibbonBarWidget::exportTikzClicked, &window, nullptr);

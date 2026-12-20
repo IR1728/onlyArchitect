@@ -101,6 +101,7 @@ set(ONLYARCHITECT_SOURCES
     src/simulation/SimulationEngine.cpp
     src/sync/SyncProtocol.cpp
     src/validation/ConnectionRules.cpp
+    src/validation/DiagramSuggestions.cpp
     src/validation/ModelValidator.cpp
     src/export/Exporters.cpp
     src/export/ModelDocExporter.cpp
