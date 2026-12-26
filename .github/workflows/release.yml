@@ -310,6 +310,7 @@ jobs:
             mingw-w64-ucrt-x86_64-libiconv
             make
             zip
+            python
       - name: Build mdbtools v1.0.1 for native .eap/.eapx import
         shell: msys2 {0}
         run: |
