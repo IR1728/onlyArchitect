@@ -23,6 +23,7 @@
 #include "gui/DarkTheme.hpp"
 #include "gui/WorkspaceLayouts.hpp"
 #include "gui/StartPageWidget.hpp"
+#include "gui/LanguageManager.hpp"
 #include "gui/NewDiagramDialog.hpp"
 #include "gui/ProjectExport.hpp"
 #include "ea/editor/ModelPatternService.hpp"
@@ -125,6 +126,7 @@ int main(int argc, char* argv[]) {
     assert(ribbon);
     auto* ribbonStack = ribbon->findChild<QStackedWidget*>();
     assert(ribbonStack && ribbonStack->count() == 5);
+    assert(ribbon->findChild<QTabBar*>()->tabText(ea::gui::RibbonBarWidget::TabDesign) == "Modelado");
 
     auto findButton = [](QWidget* page, const QString& label) -> QToolButton* {
         for (auto* b : page->findChildren<QToolButton*>()) {
@@ -405,6 +407,39 @@ int main(int argc, char* argv[]) {
                 sv.exportToPng(shotDir + "/13_autolayout_secuencia.png");
             }
             std::cout << "  - Bloque 3 (suggest_connections, analyze_diagram, Duplicar, Alinear, Distribuir, Auto-Layout): OK\n";
+
+            // Live JSON i18n verification (ES -> EN -> ES)
+            assert(ea::gui::LanguageManager::instance().setLanguage("en", false));
+            QCoreApplication::processEvents();
+            assert(ribbon->findChild<QTabBar*>()->tabText(ea::gui::RibbonBarWidget::TabStart) == "Start");
+            assert(ribbon->findChild<QTabBar*>()->tabText(ea::gui::RibbonBarWidget::TabDesign) == "Modeling");
+            assert(ribbon->findChild<QTabBar*>()->tabText(ea::gui::RibbonBarWidget::TabPublish) == "Export");
+            assert(dockNamed("Explorer") && dockNamed("Properties"));
+            const auto enCatalog = ea::editor::ModelPatternService::catalog();
+            bool sawArchKits = false;
+            for (const auto& p : enCatalog) {
+                if (p.category == "Architecture Kits") sawArchKits = true;
+            }
+            assert(sawArchKits);
+            const auto enSugg = ea::validation::suggest_connections(cls, iface, ea::DiagramType::Logical);
+            assert(!enSugg.empty() && enSugg.front().label.find("Realization") != std::string::npos);
+            const auto enTips = ea::validation::analyze_diagram(*messy, uvRepo);
+            bool sawEnOverlap = false;
+            for (const auto& t : enTips) {
+                if (t.title.find("overlapping") != std::string::npos) sawEnOverlap = true;
+            }
+            assert(sawEnOverlap);
+            if (!shotDir.isEmpty()) {
+                window.switchWorkspace(MainWindow::WorkspaceStartPage);
+                ribbon->setCurrentTab(ea::gui::RibbonBarWidget::TabStart);
+                QPixmap enPix(1440, 900);
+                window.render(&enPix);
+                enPix.save(shotDir + "/14_ui_english.png");
+            }
+            assert(ea::gui::LanguageManager::instance().setLanguage("es", false));
+            QCoreApplication::processEvents();
+            assert(ribbon->findChild<QTabBar*>()->tabText(ea::gui::RibbonBarWidget::TabDesign) == "Modelado");
+            std::cout << "  - i18n JSON en vivo (ES ↔ EN, Ribbon + Docks + Core + Templates): OK\n";
         }
     }
     // The MainWindow slot opens a modal file dialog; detach it and count the signal instead

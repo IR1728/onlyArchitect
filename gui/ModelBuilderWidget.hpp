@@ -4,6 +4,7 @@
 #include "ea/repository/Repository.hpp"
 
 class QComboBox;
+class QLabel;
 class QLineEdit;
 class QPushButton;
 class QTextBrowser;
@@ -41,6 +42,10 @@ private:
     QLineEdit* m_filterEdit{nullptr};
     QTreeWidget* m_tree{nullptr};
     QTextBrowser* m_previewBrowser{nullptr};
+    QLabel* m_titleLbl{nullptr};
+    QLabel* m_subLbl{nullptr};
+    QLabel* m_pkgLbl{nullptr};
+    QLabel* m_nameLbl{nullptr};
 };
 
 } // namespace ea::gui

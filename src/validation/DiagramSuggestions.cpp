@@ -1,4 +1,5 @@
 #include "ea/validation/DiagramSuggestions.hpp"
+#include "ea/core/I18n.hpp"
 #include "ea/validation/ConnectionRules.hpp"
 #include <algorithm>
 #include <cctype>
@@ -103,13 +104,14 @@ std::vector<DiagramSuggestion> analyze_diagram(const Diagram& diagram, Repositor
             }
         }
         if (overlapPairs > 0) {
+            const std::string count = std::to_string(overlapPairs);
             out.push_back({
                 SuggestionSeverity::Warning,
                 SuggestionQuickFix::AutoLayout,
                 0, 0,
-                overlapPairs == 1 ? "Hay 1 par de elementos encimados"
-                                  : "Hay " + std::to_string(overlapPairs) + " pares de elementos encimados",
-                "Usa Auto-Layout para separarlos automáticamente."
+                overlapPairs == 1 ? ea::i18n::tr("suggestions.overlap_one")
+                                  : ea::i18n::fmt("suggestions.overlap_many", {count}),
+                ea::i18n::tr("suggestions.overlap_detail")
             });
         }
     }
@@ -125,8 +127,8 @@ std::vector<DiagramSuggestion> analyze_diagram(const Diagram& diagram, Repositor
                     SuggestionSeverity::Tip,
                     SuggestionQuickFix::EditElement,
                     b.elementId, 0,
-                    "Clase sin atributos ni métodos: " + safe_name(e, "(sin nombre)"),
-                    "Haz clic para agregar sus responsabilidades."
+                    ea::i18n::fmt("suggestions.empty_class", {safe_name(e, "(sin nombre)")}),
+                    ea::i18n::tr("suggestions.empty_class_detail")
                 });
             }
         }
@@ -143,8 +145,8 @@ std::vector<DiagramSuggestion> analyze_diagram(const Diagram& diagram, Repositor
                     SuggestionSeverity::Tip,
                     SuggestionQuickFix::EditConnector,
                     0, c->GetConnectorID(),
-                    "Relación sin multiplicidad: " + safe_name(src, "?") + " — " + safe_name(dst, "?"),
-                    "Define multiplicidades (ej. 1, 0..*, 1..*)."
+                    ea::i18n::fmt("suggestions.no_mult", {safe_name(src, "?"), safe_name(dst, "?")}),
+                    ea::i18n::tr("suggestions.no_mult_detail")
                 });
             }
         }
@@ -163,8 +165,8 @@ std::vector<DiagramSuggestion> analyze_diagram(const Diagram& diagram, Repositor
                     SuggestionSeverity::Warning,
                     SuggestionQuickFix::EditElement,
                     b.elementId, 0,
-                    "Actor sin conectar: " + safe_name(e, "Actor"),
-                    "Asócialo con al menos un caso de uso."
+                    ea::i18n::fmt("suggestions.unconnected_actor", {safe_name(e, "Actor")}),
+                    ea::i18n::tr("suggestions.unconnected_actor_detail")
                 });
             }
             if (b.type == ObjectType::UseCase && !boundaries.empty()) {
@@ -175,8 +177,8 @@ std::vector<DiagramSuggestion> analyze_diagram(const Diagram& diagram, Repositor
                         SuggestionSeverity::Warning,
                         SuggestionQuickFix::AutoLayout,
                         b.elementId, 0,
-                        "Caso de uso fuera de la frontera: " + safe_name(e, "Caso de uso"),
-                        "Muévelo dentro del sistema o ajusta la frontera."
+                        ea::i18n::fmt("suggestions.uc_outside", {safe_name(e, "UseCase")}),
+                        ea::i18n::tr("suggestions.uc_outside_detail")
                     });
                 }
             }
@@ -193,8 +195,8 @@ std::vector<DiagramSuggestion> analyze_diagram(const Diagram& diagram, Repositor
                     SuggestionSeverity::Warning,
                     SuggestionQuickFix::EditConnector,
                     0, c->GetConnectorID(),
-                    "Mensaje sin nombre " + seq,
-                    "Haz clic para describir la llamada o respuesta."
+                    ea::i18n::fmt("suggestions.unnamed_msg", {seq}),
+                    ea::i18n::tr("suggestions.unnamed_msg_detail")
                 });
             }
         }
@@ -210,9 +212,10 @@ std::vector<DiagramSuggestion> analyze_diagram(const Diagram& diagram, Repositor
                     SuggestionSeverity::Tip,
                     SuggestionQuickFix::EditElement,
                     b.elementId, 0,
-                    std::string(b.type == ObjectType::Action ? "Acción aislada: " : "Estado aislado: ") +
-                        safe_name(e, "(sin nombre)"),
-                    "Conéctalo al flujo del diagrama."
+                    ea::i18n::fmt(b.type == ObjectType::Action ? "suggestions.isolated_action"
+                                                               : "suggestions.isolated_state",
+                                  {safe_name(e, "(sin nombre)")}),
+                    ea::i18n::tr("suggestions.isolated_detail")
                 });
             }
         }

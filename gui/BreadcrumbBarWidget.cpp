@@ -1,5 +1,6 @@
 #include "BreadcrumbBarWidget.hpp"
 #include "DarkTheme.hpp"
+#include "LanguageManager.hpp"
 #include "M3Icons.hpp"
 
 namespace ea::gui {
@@ -29,40 +30,36 @@ void BreadcrumbBarWidget::setupUi() {
     };
 
     m_btnBack = createNavBtn("arrow_back");
-    m_btnBack->setToolTip("Atrás");
     connect(m_btnBack, &QToolButton::clicked, this, &BreadcrumbBarWidget::navigateBack);
     layout->addWidget(m_btnBack);
 
     m_btnForward = createNavBtn("arrow_forward");
-    m_btnForward->setToolTip("Adelante");
     connect(m_btnForward, &QToolButton::clicked, this, &BreadcrumbBarWidget::navigateForward);
     layout->addWidget(m_btnForward);
 
     m_btnHome = createNavBtn("home");
-    m_btnHome->setToolTip("Inicio");
     connect(m_btnHome, &QToolButton::clicked, this, &BreadcrumbBarWidget::navigateHome);
     layout->addWidget(m_btnHome);
 
     layout->addWidget(ea::gui::M3Icons::label("chevron_right", this, ea::gui::M3Icons::SmallSize, m3().onSurfaceDisabled));
 
     // Migas de pan del modelo y diagrama activos
-    m_modelLabel = new QLabel("Sin proyecto ▾", this);
+    m_modelLabel = new QLabel(this);
     m_modelLabel->setFont(M3Typography::bodyMedium());
     ea::gui::setThemedStyleSheet(m_modelLabel, "color: @onSurfaceVariant;");
     layout->addWidget(m_modelLabel);
 
     layout->addWidget(ea::gui::M3Icons::label("chevron_right", this, ea::gui::M3Icons::SmallSize, m3().onSurfaceDisabled));
 
-    m_packageLabel = new QLabel("Inicio ▾", this);
+    m_packageLabel = new QLabel(this);
     m_packageLabel->setFont(M3Typography::labelLarge());
     ea::gui::setThemedStyleSheet(m_packageLabel, "color: @primary; background-color: @primaryContainer; border-radius: 12px; padding: 2px 12px;");
     layout->addWidget(m_packageLabel);
 
     layout->addStretch();
 
-    // Buscador derecho: Buscar en el modelo
+    // Buscador derecho
     m_searchEdit = new QLineEdit(this);
-    m_searchEdit->setPlaceholderText("Buscar en el modelo...");
     ea::gui::M3Icons::addSearchIcon(m_searchEdit);
     m_searchEdit->setClearButtonEnabled(true);
     ea::gui::setThemedStyleSheet(m_searchEdit,
@@ -71,11 +68,24 @@ void BreadcrumbBarWidget::setupUi() {
     );
     connect(m_searchEdit, &QLineEdit::textChanged, this, &BreadcrumbBarWidget::searchPackage);
     layout->addWidget(m_searchEdit);
+
+    retranslateUi();
+    connect(&LanguageManager::instance(), &LanguageManager::languageChanged, this, [this]() { retranslateUi(); });
+}
+
+void BreadcrumbBarWidget::retranslateUi() {
+    m_btnBack->setToolTip(trq("breadcrumb.back"));
+    m_btnForward->setToolTip(trq("breadcrumb.forward"));
+    m_btnHome->setToolTip(trq("breadcrumb.home"));
+    m_searchEdit->setPlaceholderText(trq("breadcrumb.search_placeholder"));
+    setPath(m_lastModel, m_lastPackage);
 }
 
 void BreadcrumbBarWidget::setPath(const QString& modelName, const QString& packageName) {
-    m_modelLabel->setText(QString("%1 ▾").arg(modelName.isEmpty() ? "Sin proyecto" : modelName));
-    m_packageLabel->setText(QString("%1 ▾").arg(packageName.isEmpty() ? "Inicio" : packageName));
+    m_lastModel = modelName;
+    m_lastPackage = packageName;
+    m_modelLabel->setText(QString("%1 ▾").arg(modelName.isEmpty() ? trq("breadcrumb.no_project") : modelName));
+    m_packageLabel->setText(QString("%1 ▾").arg(packageName.isEmpty() ? trq("breadcrumb.start") : packageName));
 }
 
 } // namespace ea::gui

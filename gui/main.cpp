@@ -1,6 +1,7 @@
 #include <QApplication>
 #include "MainWindow.hpp"
 #include "DarkTheme.hpp"
+#include "LanguageManager.hpp"
 #include "ThemeManager.hpp"
 
 #ifndef ONLYARCHITECT_VERSION
@@ -18,6 +19,7 @@ int main(int argc, char* argv[]) {
     auto& theme = ea::gui::ThemeManager::instance();
     theme.loadFromSettings();
     theme.apply();
+    ea::gui::LanguageManager::instance().loadFromSettings();
 
     MainWindow window;
     if (argc > 1) {

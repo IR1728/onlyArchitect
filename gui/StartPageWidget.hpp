@@ -28,8 +28,14 @@ signals:
 
 private:
     void setupUi();
+    void rebuildActions();
     QWidget* createActionLink(const QString& title, const QString& symbol, const std::function<void()>& onClick);
 
+    QLabel* m_subtitleLabel{nullptr};
+    QLabel* m_startHeader{nullptr};
+    QLabel* m_recentHeader{nullptr};
+    QLabel* m_pinnedHeader{nullptr};
+    QVBoxLayout* m_actionsLayout{nullptr};
     QVBoxLayout* m_recentsLayout{nullptr};
     QVBoxLayout* m_pinnedLayout{nullptr};
 };

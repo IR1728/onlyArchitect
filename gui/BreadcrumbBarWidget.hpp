@@ -14,6 +14,7 @@ public:
     explicit BreadcrumbBarWidget(QWidget* parent = nullptr);
 
     void setPath(const QString& modelName, const QString& packageName);
+    void retranslateUi();
 
 signals:
     void navigateBack();
@@ -23,6 +24,8 @@ signals:
 
 private:
     void setupUi();
+    QString m_lastModel;
+    QString m_lastPackage;
 
     QToolButton* m_btnBack{nullptr};
     QToolButton* m_btnForward{nullptr};

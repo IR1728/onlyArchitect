@@ -143,9 +143,14 @@ private:
     QLabel* m_userLabel{nullptr};
     QMenu* m_workspaceMenu{nullptr};
     QMenu* m_themeMenu{nullptr};
+    QMenu* m_langMenu{nullptr};
     QToolButton* m_themeButton{nullptr};
+    QToolButton* m_langButton{nullptr};
     void buildThemeMenu();
+    void buildLanguageMenu();
     void syncThemeControls(); // icon, tooltip and checked mode follow ThemeManager
+    void syncLanguageControls();
+    void retranslateUi();
 };
 
 } // namespace ea::gui

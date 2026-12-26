@@ -1,4 +1,5 @@
 #include "ProjectExportDialog.hpp"
+#include "LanguageManager.hpp"
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDir>
@@ -24,13 +25,12 @@ QString ext(project_export::Format f) {
 
 ProjectExportDialog::ProjectExportDialog(Repository& repo, QWidget* parent)
     : QDialog(parent), m_diagramCount(static_cast<int>(project_export::diagrams(repo.GetModels()).size())) {
-    setWindowTitle("Exportar proyecto completo");
+    setWindowTitle(trq("export_project.title"));
     setMinimumWidth(560);
     auto* root = new QVBoxLayout(this);
     root->setSpacing(10);
 
-    auto* intro = new QLabel("Exporta <b>todos los diagramas</b> del proyecto en <b>un solo archivo</b>, "
-                             "en el orden del árbol del proyecto.", this);
+    auto* intro = new QLabel(trq("export_project.intro"), this);
     intro->setWordWrap(true);
     root->addWidget(intro);
 
@@ -42,26 +42,26 @@ ProjectExportDialog::ProjectExportDialog(Repository& repo, QWidget* parent)
         const auto label = project_export::label(f);
         m_format->addItem(QString::fromUtf8(label.data(), static_cast<qsizetype>(label.size())), static_cast<int>(f));
     }
-    form->addRow("Formato:", m_format);
+    form->addRow(trq("export_project.format"), m_format);
 
     // Default: next to the .qea, named after the project
     const QFileInfo qea(QString::fromStdString(repo.GetConnectionString()));
     m_file = new QLineEdit(qea.absoluteDir().filePath(projectName(repo) + "." + ext(Format::Pdf)), this);
-    auto* browse = new QPushButton("Examinar...", this);
+    auto* browse = new QPushButton(trq("export_project.browse"), this);
     M3Icons::decorate(browse, "folder_open", 16);
     connect(browse, &QPushButton::clicked, this, [this]() {
         const QString e = ext(options().format);
-        const QString path = QFileDialog::getSaveFileName(this, "Exportar proyecto", m_file->text(),
+        const QString path = QFileDialog::getSaveFileName(this, trq("export_project.title"), m_file->text(),
                                                           QString("%1 (*.%2)").arg(e.toUpper(), e));
         if (!path.isEmpty()) m_file->setText(path.endsWith("." + e, Qt::CaseInsensitive) ? path : path + "." + e);
     });
     auto* fileRow = new QHBoxLayout();
     fileRow->addWidget(m_file, 1);
     fileRow->addWidget(browse);
-    form->addRow("Archivo:", fileRow);
+    form->addRow(trq("export_project.file"), fileRow);
     root->addLayout(form);
 
-    m_pngFolderCheck = new QCheckBox("También guardar carpeta con PNG individuales (listo para Word / Eminus)", this);
+    m_pngFolderCheck = new QCheckBox(trq("export_project.png_folder_check"), this);
     m_pngFolderCheck->setChecked(false);
     root->addWidget(m_pngFolderCheck);
 
@@ -71,8 +71,8 @@ ProjectExportDialog::ProjectExportDialog(Repository& repo, QWidget* parent)
 
     auto* buttons = new QHBoxLayout();
     buttons->addStretch();
-    auto* cancel = new QPushButton("Cancelar", this);
-    m_exportBtn = new QPushButton("Exportar", this);
+    auto* cancel = new QPushButton(trq("export_project.cancel"), this);
+    m_exportBtn = new QPushButton(trq("export_project.export"), this);
     m_exportBtn->setDefault(true);
     M3Icons::decorate(m_exportBtn, "file_export", 16);
     setThemedStyleSheet(m_exportBtn, "QPushButton { background-color: @primaryStrong; color: white; font-weight: bold; "
@@ -104,8 +104,8 @@ void ProjectExportDialog::formatChanged() {
 }
 
 void ProjectExportDialog::refresh() {
-    m_summary->setText(m_diagramCount == 0 ? QString("El proyecto no tiene diagramas.")
-                                           : QString("%1 diagramas en un archivo.").arg(m_diagramCount));
+    m_summary->setText(m_diagramCount == 0 ? trq("export_project.no_diagrams")
+                                           : trqf("export_project.summary_fmt", {std::to_string(m_diagramCount)}));
     m_exportBtn->setEnabled(m_diagramCount > 0 && !m_file->text().trimmed().isEmpty());
 }
 

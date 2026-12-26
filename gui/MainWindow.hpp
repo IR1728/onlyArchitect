@@ -144,6 +144,7 @@ private:
     void setupStatusBar();
     void setupTeamSync();
     void updateTeamSyncBadge();
+    void retranslateUi();
     void scheduleSuggestionsRefresh();
     void refreshDiagramSuggestions();
     void showSuggestionsMenu();

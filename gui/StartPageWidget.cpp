@@ -1,5 +1,6 @@
 #include "StartPageWidget.hpp"
 #include "DarkTheme.hpp"
+#include "LanguageManager.hpp"
 #include "M3Icons.hpp"
 #include <QHBoxLayout>
 #include <QVBoxLayout>
@@ -98,11 +99,11 @@ void StartPageWidget::setupUi() {
     headerCol->setSpacing(4);
     auto lblBrand = new QLabel("onlyArchitect Studio", bgWidget);
     ea::gui::setThemedStyleSheet(lblBrand, "color: @onSurface; font-size: 22px; font-weight: 700;");
-    auto lblSubtitle = new QLabel("Suite libre de modelado UML 2.5.1 en C++20 con interoperabilidad .qea / .eapx / XMI 2.5.1 y colaboración en tiempo real.", bgWidget);
-    lblSubtitle->setWordWrap(true);
-    ea::gui::setThemedStyleSheet(lblSubtitle, "color: @onSurfaceMuted; font-size: 12.5px;");
+    m_subtitleLabel = new QLabel(trq("start.subtitle"), bgWidget);
+    m_subtitleLabel->setWordWrap(true);
+    ea::gui::setThemedStyleSheet(m_subtitleLabel, "color: @onSurfaceMuted; font-size: 12.5px;");
     headerCol->addWidget(lblBrand);
-    headerCol->addWidget(lblSubtitle);
+    headerCol->addWidget(m_subtitleLabel);
     bgLayout->addLayout(headerCol);
 
     // Tres columnas claras: Acciones | Recientes | Fijados
@@ -115,30 +116,13 @@ void StartPageWidget::setupUi() {
     auto colOpen = new QVBoxLayout();
     colOpen->setSpacing(12);
 
-    auto lblAbrir = new QLabel("Empezar", bgWidget);
-    ea::gui::setThemedStyleSheet(lblAbrir, "color: @primary; font-size: 16px; font-weight: 700; margin-bottom: 4px;");
-    colOpen->addWidget(lblAbrir);
+    m_startHeader = new QLabel(trq("start.get_started"), bgWidget);
+    ea::gui::setThemedStyleSheet(m_startHeader, "color: @primary; font-size: 16px; font-weight: 700; margin-bottom: 4px;");
+    colOpen->addWidget(m_startHeader);
 
-    colOpen->addWidget(createFeatureCard(
-        bgWidget, "Abrir Proyecto", "Abre archivos .qea, .eapx o .eap desde tu equipo",
-        "folder_open", m3().primary, [this]() { emit openFileBrowseRequested(); }));
-
-    colOpen->addWidget(createFeatureCard(
-        bgWidget, "Nuevo Proyecto", "Crea un repositorio UML vacío listo para diagramar",
-        "note_add", m3().secondary, [this]() { emit newProjectRequested(); }));
-
-    colOpen->addWidget(createFeatureCard(
-        bgWidget, "Explorar Plantillas UV", "Crea diagramas listos (Casos de Uso, MVC, Secuencia, SAD) en un clic",
-        "auto_awesome", m3().primary, [this]() { emit templatesCatalogRequested(); }));
-
-    colOpen->addWidget(createFeatureCard(
-        bgWidget, "Multijugador (LAN / VPN)", "Hospeda un proyecto o únete en tiempo real con tu equipo",
-        "dns", m3().success, [this]() { emit serverConnectionRequested(); }));
-
-    colOpen->addWidget(createFeatureCard(
-        bgWidget, "Migrar .EAP / .EAPX → .QEA", "Convierte repositorios MS Access (.eap / .eapx) a SQLite (.qea)",
-        "swap_horiz", m3().tertiary, [this]() { emit manageProjectsRequested(); }));
-
+    m_actionsLayout = new QVBoxLayout();
+    m_actionsLayout->setSpacing(12);
+    colOpen->addLayout(m_actionsLayout);
     colOpen->addStretch();
     colsLayout->addLayout(colOpen, 14);
 
@@ -148,9 +132,9 @@ void StartPageWidget::setupUi() {
     auto colRecent = new QVBoxLayout();
     colRecent->setSpacing(12);
 
-    auto lblRecentHeader = new QLabel("Recientes", bgWidget);
-    ea::gui::setThemedStyleSheet(lblRecentHeader, "color: @primary; font-size: 16px; font-weight: 700; margin-bottom: 4px;");
-    colRecent->addWidget(lblRecentHeader);
+    m_recentHeader = new QLabel(trq("start.recent"), bgWidget);
+    ea::gui::setThemedStyleSheet(m_recentHeader, "color: @primary; font-size: 16px; font-weight: 700; margin-bottom: 4px;");
+    colRecent->addWidget(m_recentHeader);
 
     m_recentsLayout = new QVBoxLayout();
     m_recentsLayout->setSpacing(8);
@@ -165,9 +149,9 @@ void StartPageWidget::setupUi() {
     auto colPinned = new QVBoxLayout();
     colPinned->setSpacing(12);
 
-    auto lblPinned = new QLabel("Fijados", bgWidget);
-    ea::gui::setThemedStyleSheet(lblPinned, "color: @primary; font-size: 16px; font-weight: 700; margin-bottom: 4px;");
-    colPinned->addWidget(lblPinned);
+    m_pinnedHeader = new QLabel(trq("start.pinned"), bgWidget);
+    ea::gui::setThemedStyleSheet(m_pinnedHeader, "color: @primary; font-size: 16px; font-weight: 700; margin-bottom: 4px;");
+    colPinned->addWidget(m_pinnedHeader);
 
     m_pinnedLayout = new QVBoxLayout();
     m_pinnedLayout->setSpacing(8);
@@ -184,6 +168,43 @@ void StartPageWidget::setupUi() {
     scroll->setMinimumSize(260, 200);
     scroll->setWidget(bgWidget);
     mainLayout->addWidget(scroll);
+
+    rebuildActions();
+    connect(&LanguageManager::instance(), &LanguageManager::languageChanged, this, [this]() {
+        if (m_subtitleLabel) m_subtitleLabel->setText(trq("start.subtitle"));
+        if (m_startHeader) m_startHeader->setText(trq("start.get_started"));
+        if (m_recentHeader) m_recentHeader->setText(trq("start.recent"));
+        if (m_pinnedHeader) m_pinnedHeader->setText(trq("start.pinned"));
+        rebuildActions();
+    });
+}
+
+void StartPageWidget::rebuildActions() {
+    if (!m_actionsLayout) return;
+    QLayoutItem* item = nullptr;
+    while ((item = m_actionsLayout->takeAt(0)) != nullptr) {
+        if (auto* w = item->widget()) {
+            w->hide();
+            w->deleteLater();
+        }
+        delete item;
+    }
+    QWidget* cardParent = m_actionsLayout->parentWidget() ? m_actionsLayout->parentWidget() : this;
+    m_actionsLayout->addWidget(createFeatureCard(
+        cardParent, trq("start.open_title"), trq("start.open_desc"),
+        "folder_open", m3().primary, [this]() { emit openFileBrowseRequested(); }));
+    m_actionsLayout->addWidget(createFeatureCard(
+        cardParent, trq("start.new_title"), trq("start.new_desc"),
+        "note_add", m3().secondary, [this]() { emit newProjectRequested(); }));
+    m_actionsLayout->addWidget(createFeatureCard(
+        cardParent, trq("start.templates_title"), trq("start.templates_desc"),
+        "auto_awesome", m3().primary, [this]() { emit templatesCatalogRequested(); }));
+    m_actionsLayout->addWidget(createFeatureCard(
+        cardParent, trq("start.lan_title"), trq("start.lan_desc"),
+        "dns", m3().success, [this]() { emit serverConnectionRequested(); }));
+    m_actionsLayout->addWidget(createFeatureCard(
+        cardParent, trq("start.migrate_title"), trq("start.migrate_desc"),
+        "swap_horiz", m3().tertiary, [this]() { emit manageProjectsRequested(); }));
 }
 
 QWidget* StartPageWidget::createActionLink(const QString& title, const QString& symbol, const std::function<void()>& onClick) {

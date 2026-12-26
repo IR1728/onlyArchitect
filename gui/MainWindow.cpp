@@ -5,6 +5,7 @@
 #include <QColorDialog>
 #include <QSettings>
 #include "DarkTheme.hpp"
+#include "LanguageManager.hpp"
 #include "ThemeManager.hpp"
 #include "M3Icons.hpp"
 #include "EapToQeaTransferDialog.hpp"
@@ -153,6 +154,9 @@ MainWindow::MainWindow(QWidget* parent)
     setupStatusBar();
     setupTeamSync();
     setupUndoRedo();
+    retranslateUi();
+    connect(&ea::gui::LanguageManager::instance(), &ea::gui::LanguageManager::languageChanged,
+            this, [this]() { retranslateUi(); });
     m_baseDockState = saveState();
 
     if (m_layoutStore.loadOnStartup()) {
@@ -620,15 +624,15 @@ void MainWindow::populateWorkspaceMenu() {
         menu->addAction(name, this, [this, name]() { applyWorkspaceLayout(name); });
     }
     menu->addSeparator();
-    menu->addAction("Gestionar espacios...", this, &MainWindow::openWorkspaceLayoutDialog);
-    menu->addAction("Guardar espacio actual...", this, &MainWindow::promptSaveWorkspace);
+    menu->addAction(ea::gui::trq("status.manage_layouts"), this, &MainWindow::openWorkspaceLayoutDialog);
+    menu->addAction(ea::gui::trq("status.save_layout"), this, &MainWindow::promptSaveWorkspace);
 }
 
 void MainWindow::setupStatusBar() {
     auto bar = statusBar();
     ea::gui::setThemedStyleSheet(bar, "QStatusBar { background-color: @surfaceLowest; color: @onSurfaceMuted; font-size: 11px; border-top: 1px solid @outlineVariant; }");
 
-    m_statusLabel = new QLabel("Listo — Abre o crea un repositorio (.qea, .eapx, .eap)", this);
+    m_statusLabel = new QLabel(ea::gui::trq("status.ready"), this);
     bar->addWidget(m_statusLabel, 1);
     // QStatusBar only hides normal widgets that are visible when a temporary message starts, so a
     // message shown before the window is (e.g. the undo feedback while opening) was painted over
@@ -1980,6 +1984,25 @@ ea::validation::ValidationReport MainWindow::validateModel() {
     return report;
 }
 
+void MainWindow::retranslateUi() {
+    using ea::gui::trq;
+    if (m_browserDock) m_browserDock->setWindowTitle(trq("dock.explorer"));
+    if (m_toolboxDock) m_toolboxDock->setWindowTitle(trq("dock.toolbox"));
+    if (m_propertiesDock) m_propertiesDock->setWindowTitle(trq("dock.properties"));
+    if (m_notesDock) m_notesDock->setWindowTitle(trq("dock.notes"));
+    if (m_bottomDock) m_bottomDock->setWindowTitle(trq("dock.sql"));
+    if (m_searchDock) m_searchDock->setWindowTitle(trq("dock.search"));
+    if (m_matrixDock) m_matrixDock->setWindowTitle(trq("dock.matrix"));
+    if (m_specDock) m_specDock->setWindowTitle(trq("dock.specifications"));
+    if (m_traceDock) m_traceDock->setWindowTitle(trq("dock.traceability"));
+    if (m_validationDock) m_validationDock->setWindowTitle(trq("dock.validation"));
+    if (m_chatDock) m_chatDock->setWindowTitle(trq("dock.chat"));
+    if (m_collabDock) m_collabDock->setWindowTitle(trq("dock.collab"));
+    if (m_statusLabel && !m_repo.IsOpen()) m_statusLabel->setText(trq("status.ready"));
+    if (m_suggestionsButton) m_suggestionsButton->setToolTip(trq("suggestions.tooltip"));
+    refreshDiagramSuggestions();
+}
+
 void MainWindow::scheduleSuggestionsRefresh() {
     if (m_suggestionsTimer) m_suggestionsTimer->start();
 }
@@ -1999,19 +2022,19 @@ void MainWindow::refreshDiagramSuggestions() {
     }
     m_suggestionsButton->setVisible(true);
     if (items.empty()) {
-        m_suggestionsButton->setText("✓ UML limpio");
+        m_suggestionsButton->setText(ea::gui::trq("suggestions.clean"));
         ea::gui::setThemedStyleSheet(m_suggestionsButton,
             "QToolButton { color: @success; font-size: 10.5px; font-weight: 600; padding: 1px 8px; border: none; }"
             "QToolButton:hover { color: @primary; }");
     } else if (warnings > 0) {
-        m_suggestionsButton->setText(items.size() == 1 ? QString("⚠ 1 sugerencia")
-                                                       : QString("⚠ %1 sugerencias").arg(items.size()));
+        m_suggestionsButton->setText(items.size() == 1 ? ea::gui::trq("suggestions.one_warn")
+                                                       : ea::gui::trqf("suggestions.many_warn", {std::to_string(items.size())}));
         ea::gui::setThemedStyleSheet(m_suggestionsButton,
             "QToolButton { color: @warning; font-size: 10.5px; font-weight: 700; padding: 1px 8px; border: none; }"
             "QToolButton:hover { color: @primary; }");
     } else {
-        m_suggestionsButton->setText(items.size() == 1 ? QString("💡 1 sugerencia")
-                                                       : QString("💡 %1 sugerencias").arg(items.size()));
+        m_suggestionsButton->setText(items.size() == 1 ? ea::gui::trq("suggestions.one_tip")
+                                                       : ea::gui::trqf("suggestions.many_tip", {std::to_string(items.size())}));
         ea::gui::setThemedStyleSheet(m_suggestionsButton,
             "QToolButton { color: @primary; font-size: 10.5px; font-weight: 600; padding: 1px 8px; border: none; }"
             "QToolButton:hover { color: @onSurface; }");
@@ -2024,7 +2047,7 @@ void MainWindow::showSuggestionsMenu() {
     const auto items = ea::validation::analyze_diagram(*view->getDiagram(), m_repo);
     QMenu menu(this);
     if (items.empty()) {
-        auto* ok = menu.addAction("✓ Sin sugerencias pendientes en este diagrama");
+        auto* ok = menu.addAction(ea::gui::trq("suggestions.none_pending"));
         ok->setEnabled(false);
     } else {
         for (const auto& s : items) {

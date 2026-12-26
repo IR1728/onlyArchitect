@@ -1,4 +1,5 @@
 #include "ea/editor/ModelPatternService.hpp"
+#include "ea/core/I18n.hpp"
 #include "ea/diagram/SequenceModel.hpp"
 #include "ea/model/Attribute.hpp"
 #include "ea/model/Method.hpp"
@@ -338,115 +339,132 @@ void buildTemplateContent(PatternBuilder& b, const std::string& patternId) {
 } // namespace
 
 const std::vector<PatternDescriptor>& ModelPatternService::catalog() {
-    static const std::vector<PatternDescriptor> kCatalog = {
+    static std::string cachedLang;
+    static std::vector<PatternDescriptor> kCatalog;
+    if (cachedLang == ea::i18n::language() && !kCatalog.empty()) return kCatalog;
+
+    cachedLang = ea::i18n::language();
+    using ea::i18n::tr;
+    kCatalog = {
         {
             "uc_sistema_uv",
-            "Casos de Uso",
-            "Sistema con Actores y Frontera",
-            "Plantilla base de requisitos con frontera del sistema, actores principal/administrador y relaciones «include» / «extend».",
+            tr("templates.cat.use_case"),
+            tr("templates.items.uc_sistema_uv.name"),
+            tr("templates.items.uc_sistema_uv.summary"),
             DiagramType::UseCase,
             "use_case",
-            {"Frontera: Sistema", "2 Actores: Usuario, Administrador", "4 Casos de Uso principales", "Asociaciones + «include» + «extend»"},
+            {tr("templates.items.uc_sistema_uv.i1"), tr("templates.items.uc_sistema_uv.i2"),
+             tr("templates.items.uc_sistema_uv.i3"), tr("templates.items.uc_sistema_uv.i4")},
             false
         },
         {
             "cls_dominio",
-            "Clases",
-            "Modelo de Dominio con Multiplicidades",
-            "Diagrama de clases de dominio con atributos tipados, métodos, asociación (1 a 0..*) y composición (1 a 1..*).",
+            tr("templates.cat.class"),
+            tr("templates.items.cls_dominio.name"),
+            tr("templates.items.cls_dominio.summary"),
             DiagramType::Logical,
             "class",
-            {"3 Clases: Usuario, Pedido, DetallePedido", "Atributos privados y operaciones públicas", "Multiplicidades 1, 0..* y 1..*", "Asociación + Composición"},
+            {tr("templates.items.cls_dominio.i1"), tr("templates.items.cls_dominio.i2"),
+             tr("templates.items.cls_dominio.i3"), tr("templates.items.cls_dominio.i4")},
             false
         },
         {
             "cls_mvc_capas",
-            "Clases",
-            "Arquitectura en Capas / MVC",
-            "Separación clásica Vista («boundary»), Controlador («control»), interfaz IRepositorio y su implementación RepositorioSQL.",
+            tr("templates.cat.class"),
+            tr("templates.items.cls_mvc_capas.name"),
+            tr("templates.items.cls_mvc_capas.summary"),
             DiagramType::Logical,
             "class",
-            {"VistaPrincipal «boundary»", "ControladorModulo «control»", "IRepositorio «interface» + RepositorioSQL", "Asociación, Dependencia y Realización"},
+            {tr("templates.items.cls_mvc_capas.i1"), tr("templates.items.cls_mvc_capas.i2"),
+             tr("templates.items.cls_mvc_capas.i3"), tr("templates.items.cls_mvc_capas.i4")},
             false
         },
         {
             "seq_bce",
-            "Secuencia",
-            "Flujo BCE (Actor → Vista → Controlador → Entidad)",
-            "Estructura recomendada para documentación SAD/SRS con llamadas síncronas y flechas punteadas de respuesta.",
+            tr("templates.cat.sequence"),
+            tr("templates.items.seq_bce.name"),
+            tr("templates.items.seq_bce.summary"),
             DiagramType::Sequence,
             "sequence",
-            {"Actor: Usuario", "3 Líneas de vida: VistaFormulario, ControladorCaso, RepositorioBD", "6 Mensajes numerados (llamadas + retornos)"},
+            {tr("templates.items.seq_bce.i1"), tr("templates.items.seq_bce.i2"),
+             tr("templates.items.seq_bce.i3")},
             false
         },
         {
             "seq_login",
-            "Secuencia",
-            "Inicio de Sesión / Autenticación",
-            "Flujo típico de autenticación con pantalla de login, servicio de autenticación y consulta a base de datos.",
+            tr("templates.cat.sequence"),
+            tr("templates.items.seq_login.name"),
+            tr("templates.items.seq_login.summary"),
             DiagramType::Sequence,
             "sequence",
-            {"Actor: Usuario", "PantallaLogin, ServicioAuth, BaseDeDatos", "5 Mensajes numerados (llamadas + retornos)"},
+            {tr("templates.items.seq_login.i1"), tr("templates.items.seq_login.i2"),
+             tr("templates.items.seq_login.i3")},
             false
         },
         {
             "act_decision",
-            "Actividad",
-            "Flujo con Decisiones y Guardas",
-            "Proceso básico con nodo inicial, validación mediante rombo de decisión y dos ramas con guardas [sí] / [no].",
+            tr("templates.cat.activity"),
+            tr("templates.items.act_decision.name"),
+            tr("templates.items.act_decision.summary"),
             DiagramType::Activity,
             "activity",
-            {"Nodo inicial y nodo final", "3 Acciones: Recibir Solicitud, Guardar en BD, Mostrar Errores", "Decisión ¿Datos válidos? con guardas [sí]/[no]"},
+            {tr("templates.items.act_decision.i1"), tr("templates.items.act_decision.i2"),
+             tr("templates.items.act_decision.i3")},
             false
         },
         {
             "act_paralelo",
-            "Actividad",
-            "Flujo Paralelo (Fork / Join)",
-            "Modela tareas concurrentes usando barras reales de sincronización Fork y Join (ej. pago e inventario en paralelo).",
+            tr("templates.cat.activity"),
+            tr("templates.items.act_paralelo.name"),
+            tr("templates.items.act_paralelo.summary"),
             DiagramType::Activity,
             "activity",
-            {"Nodo inicial y nodo final", "4 Acciones de proceso", "Barra ForkNode y barra JoinNode"},
+            {tr("templates.items.act_paralelo.i1"), tr("templates.items.act_paralelo.i2"),
+             tr("templates.items.act_paralelo.i3")},
             false
         },
         {
             "comp_capas",
-            "Componentes",
-            "Arquitectura 3 Capas",
-            "Vista lógica de componentes para sistemas web/móvil: presentación, API REST/negocio y capa de datos.",
+            tr("templates.cat.component"),
+            tr("templates.items.comp_capas.name"),
+            tr("templates.items.comp_capas.summary"),
             DiagramType::Component,
             "component",
-            {"Frontend Web / App", "API REST / Negocio", "Capa de Datos / BD", "Dependencias HTTPS/JSON y SQL/ORM"},
+            {tr("templates.items.comp_capas.i1"), tr("templates.items.comp_capas.i2"),
+             tr("templates.items.comp_capas.i3"), tr("templates.items.comp_capas.i4")},
             false
         },
         {
             "deploy_web",
-            "Despliegue",
-            "Cliente + Servidor API + Base de Datos",
-            "Topología física de despliegue con nodos reales (Device / ExecutionEnvironment), artefactos internos y protocolos.",
+            tr("templates.cat.deployment"),
+            tr("templates.items.deploy_web.name"),
+            tr("templates.items.deploy_web.summary"),
             DiagramType::Deployment,
             "deployment",
-            {"Dispositivo Cliente + app_cliente.js", "Servidor de Aplicación + api_servicio.jar", "Servidor de Base de Datos + postgres_db", "Enlaces HTTPS/TLS y SQL/TCP"},
+            {tr("templates.items.deploy_web.i1"), tr("templates.items.deploy_web.i2"),
+             tr("templates.items.deploy_web.i3"), tr("templates.items.deploy_web.i4")},
             false
         },
         {
             "state_ciclo",
-            "Estados",
-            "Ciclo de Vida (Borrador → Revisión → Aprobado/Rechazado)",
-            "Máquina de estados ideal para solicitudes, documentos o tareas con retroalimentación para corrección.",
+            tr("templates.cat.state"),
+            tr("templates.items.state_ciclo.name"),
+            tr("templates.items.state_ciclo.summary"),
             DiagramType::Statechart,
             "state_machine",
-            {"Estado inicial y estado final", "4 Estados: Borrador, En Revisión, Aprobado, Rechazado", "Transiciones etiquetadas (incluye retorno a corregir)"},
+            {tr("templates.items.state_ciclo.i1"), tr("templates.items.state_ciclo.i2"),
+             tr("templates.items.state_ciclo.i3")},
             false
         },
         {
             "proyecto_uv_sad",
-            "Entregas UV (FEI)",
-            "Proyecto Completo UV (SAD / SRS — 4 vistas)",
-            "Genera en un clic la estructura de paquetes lista para entregas de Ingeniería de Software con 4 diagramas poblados.",
+            tr("templates.cat.kit"),
+            tr("templates.items.proyecto_uv_sad.name"),
+            tr("templates.items.proyecto_uv_sad.summary"),
             DiagramType::Package,
             "package",
-            {"1. Casos de Uso (Sistema con Actores y Frontera)", "2. Modelo de Dominio y Clases (Multiplicidades)", "3. Diagramas de Secuencia (Flujo BCE)", "4. Arquitectura y Despliegue (Cliente/API/BD)"},
+            {tr("templates.items.proyecto_uv_sad.i1"), tr("templates.items.proyecto_uv_sad.i2"),
+             tr("templates.items.proyecto_uv_sad.i3"), tr("templates.items.proyecto_uv_sad.i4")},
             true
         }
     };

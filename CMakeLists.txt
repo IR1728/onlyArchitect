@@ -70,8 +70,29 @@ endif()
 
 find_package(Qt6 COMPONENTS Widgets Svg SvgWidgets Network REQUIRED)
 
+# Embedded JSON localization catalogs (es.json, en.json) as byte arrays for MSVC/GCC/Clang safety
+set(ONLYARCHITECT_I18N_DIR ${CMAKE_CURRENT_SOURCE_DIR}/resources/i18n)
+set(ONLYARCHITECT_GENERATED_DIR ${CMAKE_CURRENT_BINARY_DIR}/generated)
+set(ONLYARCHITECT_EMBEDDED_I18N_HPP ${ONLYARCHITECT_GENERATED_DIR}/EmbeddedI18n.hpp)
+add_custom_command(
+    OUTPUT ${ONLYARCHITECT_EMBEDDED_I18N_HPP}
+    COMMAND ${CMAKE_COMMAND}
+        -DES_JSON=${ONLYARCHITECT_I18N_DIR}/es.json
+        -DEN_JSON=${ONLYARCHITECT_I18N_DIR}/en.json
+        -DOUT_FILE=${ONLYARCHITECT_EMBEDDED_I18N_HPP}
+        -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/EmbedI18n.cmake
+    DEPENDS
+        ${ONLYARCHITECT_I18N_DIR}/es.json
+        ${ONLYARCHITECT_I18N_DIR}/en.json
+        ${CMAKE_CURRENT_SOURCE_DIR}/cmake/EmbedI18n.cmake
+    COMMENT "Embedding JSON i18n catalogs into EmbeddedI18n.hpp"
+)
+file(COPY ${ONLYARCHITECT_I18N_DIR}/ DESTINATION ${CMAKE_CURRENT_BINARY_DIR}/i18n)
+
 # Core Library
 set(ONLYARCHITECT_SOURCES
+    ${ONLYARCHITECT_EMBEDDED_I18N_HPP}
+    src/core/I18n.cpp
     src/core/Types.cpp
     src/core/Utils.cpp
     src/model/Diagram.cpp
@@ -113,8 +134,11 @@ set(ONLYARCHITECT_SOURCES
 
 add_library(onlyarchitect_core STATIC ${ONLYARCHITECT_SOURCES})
 
-target_include_directories(onlyarchitect_core PUBLIC
-    ${CMAKE_CURRENT_SOURCE_DIR}/include
+target_include_directories(onlyarchitect_core
+    PUBLIC
+        ${CMAKE_CURRENT_SOURCE_DIR}/include
+    PRIVATE
+        ${ONLYARCHITECT_GENERATED_DIR}
 )
 target_compile_definitions(onlyarchitect_core PUBLIC
     ONLYARCHITECT_VERSION="${ONLYARCHITECT_VERSION}"
@@ -187,6 +211,8 @@ set(ONLYARCHITECT_GUI_CORE_SOURCES
     gui/ModelEditSession.cpp
     gui/DarkTheme.hpp
     gui/DarkTheme.cpp
+    gui/LanguageManager.hpp
+    gui/LanguageManager.cpp
     gui/ThemeManager.hpp
     gui/ThemeManager.cpp
     gui/CodeHighlighter.hpp
@@ -410,3 +436,4 @@ install(TARGETS onlyarchitect onlyarchitect-gui onlyarchitect_core
 
 install(DIRECTORY include/ea DESTINATION include)
 install(DIRECTORY gui/resources/fonts/ DESTINATION share/onlyarchitect/fonts)
+install(DIRECTORY resources/i18n/ DESTINATION share/onlyarchitect/i18n)

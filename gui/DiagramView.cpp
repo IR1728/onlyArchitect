@@ -2,6 +2,7 @@
 #include <QBuffer>
 #include "TikzPaintDevice.hpp"
 #include "DarkTheme.hpp"
+#include "LanguageManager.hpp"
 #include "M3Icons.hpp"
 #include "UndoableEdit.hpp"
 #include "EditConnectorDialog.hpp"
@@ -876,9 +877,9 @@ void DiagramView::addNewElement(ea::ObjectType type, const QString& defaultName)
 
     bool ok = false;
     const QString kind = QString::fromStdString(to_string(type));
-    const QString title = QString("Agregar %1").arg(kind);
-    const QString fallback = defaultName.isEmpty() ? QString("Nuevo%1").arg(kind) : defaultName;
-    const QString name = QInputDialog::getText(this, title, "Nombre del elemento:", QLineEdit::Normal, fallback, &ok);
+    const QString title = ea::gui::trqf("canvas.add_element_title", {kind.toStdString()});
+    const QString fallback = defaultName.isEmpty() ? QString("New%1").arg(kind) : defaultName;
+    const QString name = QInputDialog::getText(this, title, ea::gui::trq("canvas.add_element_prompt"), QLineEdit::Normal, fallback, &ok);
     if (!ok || name.isEmpty()) return;
 
     // Centred in the current view
@@ -1062,9 +1063,7 @@ void DiagramView::createConnectorBetween(DiagramElementItem* startItem, DiagramE
     const auto lookup = [this](int id) { return m_repo.GetElementByID(id); };
     const auto suggestions = ea::validation::suggest_connections(*src, *dst, m_diagram->GetType(), lookup);
     if (suggestions.empty()) {
-        emit editRejected(QString("No hay relaciones UML válidas entre %1 y %2.")
-                              .arg(QString::fromStdString(to_string(src->GetType())),
-                                   QString::fromStdString(to_string(dst->GetType()))));
+        emit editRejected(ea::gui::trqf("canvas.no_valid_relation", {to_string(src->GetType()), to_string(dst->GetType())}));
         return;
     }
 
@@ -1076,7 +1075,7 @@ void DiagramView::createConnectorBetween(DiagramElementItem* startItem, DiagramE
     }
 
     QDialog dlg(this);
-    dlg.setWindowTitle("Crear relación UML");
+    dlg.setWindowTitle(ea::gui::trq("canvas.link_dialog_title"));
     dlg.setMinimumWidth(420);
     auto* root = new QVBoxLayout(&dlg);
     auto* header = new QLabel(
@@ -1109,8 +1108,8 @@ void DiagramView::createConnectorBetween(DiagramElementItem* startItem, DiagramE
     connect(list, &QListWidget::itemDoubleClicked, &dlg, &QDialog::accept);
 
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dlg);
-    buttons->button(QDialogButtonBox::Ok)->setText("Conectar");
-    buttons->button(QDialogButtonBox::Cancel)->setText("Cancelar");
+    buttons->button(QDialogButtonBox::Ok)->setText(ea::gui::trq("canvas.link_connect_btn"));
+    buttons->button(QDialogButtonBox::Cancel)->setText(ea::gui::trq("canvas.link_cancel_btn"));
     root->addWidget(buttons);
     connect(buttons, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
     connect(buttons, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
@@ -1231,7 +1230,8 @@ void DiagramView::renameSelection() {
 
 void DiagramView::onAddAttributeRequested(int elementId) {
     bool ok = false;
-    QString name = QInputDialog::getText(this, "Añadir atributo", "Nombre del atributo:", QLineEdit::Normal, "nuevoAtributo", &ok);
+    QString name = QInputDialog::getText(this, ea::gui::trq("canvas.add_attr_title"),
+                                         ea::gui::trq("canvas.add_attr_prompt"), QLineEdit::Normal, "newAttr", &ok);
     if (!ok || name.isEmpty()) return;
     modifyElement(elementId, QString("Añadir atributo %1").arg(name), [&name](ea::Element& elem) {
         elem.GetAttributes().AddNew(name.toStdString(), "int");
@@ -1240,7 +1240,8 @@ void DiagramView::onAddAttributeRequested(int elementId) {
 
 void DiagramView::onAddOperationRequested(int elementId) {
     bool ok = false;
-    QString name = QInputDialog::getText(this, "Añadir operación", "Nombre de la operación:", QLineEdit::Normal, "nuevaOperacion", &ok);
+    QString name = QInputDialog::getText(this, ea::gui::trq("canvas.add_op_title"),
+                                         ea::gui::trq("canvas.add_op_prompt"), QLineEdit::Normal, "newOperation", &ok);
     if (!ok || name.isEmpty()) return;
     modifyElement(elementId, QString("Añadir operación %1").arg(name), [&name](ea::Element& elem) {
         elem.GetMethods().AddNew(name.toStdString(), "void");
@@ -1715,11 +1716,11 @@ void DiagramView::contextMenuEvent(QContextMenuEvent* event) {
         return;
     }
 
-    // Background diagram context menu (100% Spanish & contextual to diagram type)
+    // Background diagram context menu (localized via resources/i18n/*.json & contextual to diagram type)
     QMenu menu(this);
-    auto undoAct = menu.addAction(QString("↶ Deshacer %1").arg(m_undoStack->undoText()));
+    auto undoAct = menu.addAction(ea::gui::trqf("canvas.undo_fmt", {m_undoStack->undoText().toStdString()}));
     undoAct->setEnabled(m_undoStack->canUndo());
-    auto redoAct = menu.addAction(QString("↷ Rehacer %1").arg(m_undoStack->redoText()));
+    auto redoAct = menu.addAction(ea::gui::trqf("canvas.redo_fmt", {m_undoStack->redoText().toStdString()}));
     redoAct->setEnabled(m_undoStack->canRedo());
     menu.addSeparator();
 
@@ -1732,60 +1733,60 @@ void DiagramView::contextMenuEvent(QContextMenuEvent* event) {
     const ea::DiagramType dtype = m_diagram ? m_diagram->GetType() : ea::DiagramType::Logical;
     switch (dtype) {
         case ea::DiagramType::UseCase:
-            addQuick("person", "Agregar Actor", ea::ObjectType::Actor, "Actor");
-            addQuick("radio_button_unchecked", "Agregar Caso de Uso", ea::ObjectType::UseCase, "Caso de Uso");
-            addQuick("crop_square", "Agregar Frontera del sistema", ea::ObjectType::Boundary, "Sistema");
-            addQuick("sticky_note_2", "Agregar Nota", ea::ObjectType::Note, "Nota");
+            addQuick("person", ea::gui::trq("canvas.add_actor"), ea::ObjectType::Actor, "Actor");
+            addQuick("radio_button_unchecked", ea::gui::trq("canvas.add_use_case"), ea::ObjectType::UseCase, "UseCase");
+            addQuick("crop_square", ea::gui::trq("canvas.add_boundary"), ea::ObjectType::Boundary, "System");
+            addQuick("sticky_note_2", ea::gui::trq("canvas.add_note"), ea::ObjectType::Note, "Note");
             break;
         case ea::DiagramType::Sequence:
         case ea::DiagramType::Communication:
-            addQuick("view_column", "Agregar Línea de vida", ea::ObjectType::Lifeline, "Componente");
-            addQuick("person", "Agregar Actor", ea::ObjectType::Actor, "Actor");
-            addQuick("sticky_note_2", "Agregar Nota", ea::ObjectType::Note, "Nota");
+            addQuick("view_column", ea::gui::trq("canvas.add_lifeline"), ea::ObjectType::Lifeline, "Component");
+            addQuick("person", ea::gui::trq("canvas.add_actor"), ea::ObjectType::Actor, "Actor");
+            addQuick("sticky_note_2", ea::gui::trq("canvas.add_note"), ea::ObjectType::Note, "Note");
             break;
         case ea::DiagramType::Activity:
-            addQuick("smart_button", "Agregar Acción", ea::ObjectType::Action, "Acción");
-            addQuick("diamond", "Agregar Decisión", ea::ObjectType::Decision, "¿Condición?");
-            addQuick("horizontal_rule", "Agregar Barra Fork", ea::ObjectType::ForkNode, "Fork");
-            addQuick("horizontal_rule", "Agregar Barra Join", ea::ObjectType::JoinNode, "Join");
-            addQuick("circle", "Agregar Nodo inicial", ea::ObjectType::InitialNode, "");
-            addQuick("adjust", "Agregar Nodo final", ea::ObjectType::FinalState, "");
-            addQuick("sticky_note_2", "Agregar Nota", ea::ObjectType::Note, "Nota");
+            addQuick("smart_button", ea::gui::trq("canvas.add_action"), ea::ObjectType::Action, "Action");
+            addQuick("diamond", ea::gui::trq("canvas.add_decision"), ea::ObjectType::Decision, "Condition?");
+            addQuick("horizontal_rule", ea::gui::trq("canvas.add_fork"), ea::ObjectType::ForkNode, "Fork");
+            addQuick("horizontal_rule", ea::gui::trq("canvas.add_join"), ea::ObjectType::JoinNode, "Join");
+            addQuick("circle", ea::gui::trq("canvas.add_initial"), ea::ObjectType::InitialNode, "");
+            addQuick("adjust", ea::gui::trq("canvas.add_final"), ea::ObjectType::FinalState, "");
+            addQuick("sticky_note_2", ea::gui::trq("canvas.add_note"), ea::ObjectType::Note, "Note");
             break;
         case ea::DiagramType::Statechart:
-            addQuick("rounded_corner", "Agregar Estado", ea::ObjectType::State, "Estado");
-            addQuick("circle", "Agregar Estado inicial", ea::ObjectType::InitialNode, "");
-            addQuick("adjust", "Agregar Estado final", ea::ObjectType::FinalState, "");
-            addQuick("sticky_note_2", "Agregar Nota", ea::ObjectType::Note, "Nota");
+            addQuick("rounded_corner", ea::gui::trq("canvas.add_state"), ea::ObjectType::State, "State");
+            addQuick("circle", ea::gui::trq("canvas.add_initial_state"), ea::ObjectType::InitialNode, "");
+            addQuick("adjust", ea::gui::trq("canvas.add_final_state"), ea::ObjectType::FinalState, "");
+            addQuick("sticky_note_2", ea::gui::trq("canvas.add_note"), ea::ObjectType::Note, "Note");
             break;
         case ea::DiagramType::Component:
-            addQuick("extension", "Agregar Componente", ea::ObjectType::Component, "Componente");
-            addQuick("radio_button_unchecked", "Agregar Interfaz", ea::ObjectType::Interface, "IInterfaz");
-            addQuick("description", "Agregar Artefacto", ea::ObjectType::Artifact, "Artefacto");
-            addQuick("sticky_note_2", "Agregar Nota", ea::ObjectType::Note, "Nota");
+            addQuick("extension", ea::gui::trq("canvas.add_component"), ea::ObjectType::Component, "Component");
+            addQuick("radio_button_unchecked", ea::gui::trq("canvas.add_interface"), ea::ObjectType::Interface, "IInterface");
+            addQuick("description", ea::gui::trq("canvas.add_artifact"), ea::ObjectType::Artifact, "Artifact");
+            addQuick("sticky_note_2", ea::gui::trq("canvas.add_note"), ea::ObjectType::Note, "Note");
             break;
         case ea::DiagramType::Deployment:
-            addQuick("dns", "Agregar Nodo", ea::ObjectType::Node, "Servidor");
-            addQuick("devices", "Agregar Dispositivo", ea::ObjectType::Device, "Dispositivo");
-            addQuick("description", "Agregar Artefacto", ea::ObjectType::Artifact, "Artefacto");
-            addQuick("extension", "Agregar Componente", ea::ObjectType::Component, "Servicio");
-            addQuick("sticky_note_2", "Agregar Nota", ea::ObjectType::Note, "Nota");
+            addQuick("dns", ea::gui::trq("canvas.add_node"), ea::ObjectType::Node, "Server");
+            addQuick("devices", ea::gui::trq("canvas.add_device"), ea::ObjectType::Device, "Device");
+            addQuick("description", ea::gui::trq("canvas.add_artifact"), ea::ObjectType::Artifact, "Artifact");
+            addQuick("extension", ea::gui::trq("canvas.add_component"), ea::ObjectType::Component, "Service");
+            addQuick("sticky_note_2", ea::gui::trq("canvas.add_note"), ea::ObjectType::Note, "Note");
             break;
         case ea::DiagramType::Package:
-            addQuick("folder", "Agregar Paquete", ea::ObjectType::Package, "Paquete");
-            addQuick("sticky_note_2", "Agregar Nota", ea::ObjectType::Note, "Nota");
+            addQuick("folder", ea::gui::trq("canvas.add_package"), ea::ObjectType::Package, "Package");
+            addQuick("sticky_note_2", ea::gui::trq("canvas.add_note"), ea::ObjectType::Note, "Note");
             break;
         default:
-            addQuick("view_agenda", "Agregar Clase", ea::ObjectType::Class, "NuevaClase");
-            addQuick("radio_button_unchecked", "Agregar Interfaz", ea::ObjectType::Interface, "INuevaInterfaz");
-            addQuick("list_alt", "Agregar Enumeración", ea::ObjectType::Enumeration, "NuevaEnumeración");
-            addQuick("sticky_note_2", "Agregar Nota", ea::ObjectType::Note, "Nota");
+            addQuick("view_agenda", ea::gui::trq("canvas.add_class"), ea::ObjectType::Class, "NewClass");
+            addQuick("radio_button_unchecked", ea::gui::trq("canvas.add_interface"), ea::ObjectType::Interface, "INewInterface");
+            addQuick("list_alt", ea::gui::trq("canvas.add_enum"), ea::ObjectType::Enumeration, "NewEnum");
+            addQuick("sticky_note_2", ea::gui::trq("canvas.add_note"), ea::ObjectType::Note, "Note");
             break;
     }
 
     menu.addSeparator();
-    auto linkAct = menu.addAction(ea::gui::M3Icons::icon("link"), "Conectar elementos");
-    auto copyImgAct = menu.addAction(ea::gui::M3Icons::icon("content_copy"), "Copiar imagen al portapapeles (Ctrl+Shift+C)");
+    auto linkAct = menu.addAction(ea::gui::M3Icons::icon("link"), ea::gui::trq("canvas.connect"));
+    auto copyImgAct = menu.addAction(ea::gui::M3Icons::icon("content_copy"), ea::gui::trq("canvas.copy_image"));
 
     int selectedElemCount = 0;
     for (auto* it : m_scene->selectedItems()) {
@@ -1801,29 +1802,29 @@ void DiagramView::contextMenuEvent(QContextMenuEvent* event) {
     QAction* distHAct = nullptr;
     QAction* distVAct = nullptr;
     if (selectedElemCount >= 1) {
-        dupAct = menu.addAction(ea::gui::M3Icons::icon("content_copy"), "Duplicar selección (Ctrl+D)");
+        dupAct = menu.addAction(ea::gui::M3Icons::icon("content_copy"), ea::gui::trq("canvas.duplicate"));
     }
     if (selectedElemCount >= 2) {
-        QMenu* alignMenu = menu.addMenu("Alinear y distribuir");
-        alignLeftAct = alignMenu->addAction("Alinear a la izquierda");
-        alignCenterHAct = alignMenu->addAction("Centrar horizontalmente");
-        alignRightAct = alignMenu->addAction("Alinear a la derecha");
+        QMenu* alignMenu = menu.addMenu(ea::gui::trq("canvas.align_menu"));
+        alignLeftAct = alignMenu->addAction(ea::gui::trq("ribbon.btn.align_left"));
+        alignCenterHAct = alignMenu->addAction(ea::gui::trq("ribbon.btn.align_center_h"));
+        alignRightAct = alignMenu->addAction(ea::gui::trq("ribbon.btn.align_right"));
         alignMenu->addSeparator();
-        alignTopAct = alignMenu->addAction("Alinear arriba");
-        alignCenterVAct = alignMenu->addAction("Centrar verticalmente");
-        alignBottomAct = alignMenu->addAction("Alinear abajo");
+        alignTopAct = alignMenu->addAction(ea::gui::trq("ribbon.btn.align_top"));
+        alignCenterVAct = alignMenu->addAction(ea::gui::trq("ribbon.btn.align_center_v"));
+        alignBottomAct = alignMenu->addAction(ea::gui::trq("ribbon.btn.align_bottom"));
         if (selectedElemCount >= 3) {
             alignMenu->addSeparator();
-            distHAct = alignMenu->addAction("Distribuir horizontalmente");
-            distVAct = alignMenu->addAction("Distribuir verticalmente");
+            distHAct = alignMenu->addAction(ea::gui::trq("ribbon.btn.dist_h"));
+            distVAct = alignMenu->addAction(ea::gui::trq("ribbon.btn.dist_v"));
         }
     }
 
     menu.addSeparator();
-    auto autoFitAct = menu.addAction(ea::gui::M3Icons::icon("view_compact"), "Ajustar tamaño de cajas (Auto-Fit)");
-    auto autoLayoutAct = menu.addAction(ea::gui::M3Icons::icon("auto_awesome"), "Ordenar automáticamente (Auto-Layout)");
-    auto toggleTitleAct = menu.addAction(m_showCanvasTitle ? "Ocultar título en el lienzo" : "Mostrar título en el lienzo");
-    auto saveAct = menu.addAction(ea::gui::M3Icons::icon("save"), "Guardar disposición");
+    auto autoFitAct = menu.addAction(ea::gui::M3Icons::icon("view_compact"), ea::gui::trq("canvas.auto_fit"));
+    auto autoLayoutAct = menu.addAction(ea::gui::M3Icons::icon("auto_awesome"), ea::gui::trq("canvas.auto_layout"));
+    auto toggleTitleAct = menu.addAction(ea::gui::trq(m_showCanvasTitle ? "canvas.hide_title" : "canvas.show_title"));
+    auto saveAct = menu.addAction(ea::gui::M3Icons::icon("save"), ea::gui::trq("canvas.save_layout"));
 
     auto chosen = menu.exec(event->globalPos());
     if (!chosen) return;
@@ -1977,11 +1978,11 @@ void DiagramView::drawBackground(QPainter* painter, const QRectF& rect) {
         painter->setFont(ea::gui::M3Typography::titleSmall());
         painter->setPen(ea::gui::m3().onSurfaceVariant);
         painter->drawText(hintRect.adjusted(16, 14, -16, -40), Qt::AlignCenter,
-                          "Lienzo vacío — Empieza a modelar");
+                          ea::gui::trq("canvas.empty_title"));
         painter->setFont(ea::gui::M3Typography::bodyMedium());
         painter->setPen(ea::gui::m3().onSurfaceMuted);
         painter->drawText(hintRect.adjusted(16, 40, -16, -12), Qt::AlignCenter | Qt::TextWordWrap,
-                          "Arrastra elementos desde la Toolbox (izquierda) o haz clic derecho aquí.");
+                          ea::gui::trq("canvas.empty_hint"));
         painter->restore();
     }
 }
