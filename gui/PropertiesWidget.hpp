@@ -33,6 +33,7 @@ public:
     void showDiagram(int diagramId);
     void clear();
     void showTab(const QString& title);
+    void retranslateUi();
     int elementId() const { return m_elementId; }
     QString lastError() const;
 
@@ -70,6 +71,10 @@ private:
     QLabel* m_errorLabel{nullptr};
 
     // General tab
+    class QFormLayout* m_generalForm{nullptr};
+    QLabel* m_secGeneral{nullptr};
+    QLabel* m_secProject{nullptr};
+    QLabel* m_secNotes{nullptr};
     QLineEdit* m_nameEdit{nullptr};
     QLineEdit* m_typeEdit{nullptr};
     QLineEdit* m_stereotypeEdit{nullptr};

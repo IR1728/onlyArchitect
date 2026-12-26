@@ -1,4 +1,5 @@
 #include "ThemeManager.hpp"
+#include "LanguageManager.hpp"
 
 #include <QGuiApplication>
 #include <QSettings>
@@ -40,11 +41,11 @@ ThemeMode ThemeManager::modeFromKey(const QString& key) {
 
 QString ThemeManager::modeLabel(ThemeMode mode) {
     switch (mode) {
-        case ThemeMode::Light: return tr("Claro (Gemini)");
-        case ThemeMode::System: return tr("Sistema");
+        case ThemeMode::Light: return trq("status.theme_light", "Claro (Gemini)");
+        case ThemeMode::System: return trq("status.theme_system", "Sistema");
         case ThemeMode::Dark: break;
     }
-    return tr("Oscuro (Nord)");
+    return trq("status.theme_dark", "Oscuro (Nord)");
 }
 
 void ThemeManager::loadFromSettings() {

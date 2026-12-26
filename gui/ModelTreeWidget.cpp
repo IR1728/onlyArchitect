@@ -1,5 +1,6 @@
 #include "ModelTreeWidget.hpp"
 #include "DarkTheme.hpp"
+#include "LanguageManager.hpp"
 #include "M3Icons.hpp"
 #include "UmlIcons.hpp"
 #include "ElementDrag.hpp"
@@ -43,17 +44,21 @@ ModelTreeWidget::ModelTreeWidget(ea::Repository& repo, QWidget* parent)
     tbLayout->setSpacing(8);
 
     tbLayout->addWidget(ea::gui::M3Icons::label("folder", topToolbar, ea::gui::M3Icons::SmallSize, ea::gui::m3().primary));
-    auto lblProject = new QLabel("Explorador", topToolbar);
-    ea::gui::setThemedStyleSheet(lblProject, "color: @primary; font-size: 11.5px; font-weight: bold;");
-    tbLayout->addWidget(lblProject);
+    m_headerLabel = new QLabel(ea::gui::trq("tree.title"), topToolbar);
+    ea::gui::setThemedStyleSheet(m_headerLabel, "color: @primary; font-size: 11.5px; font-weight: bold;");
+    tbLayout->addWidget(m_headerLabel);
     tbLayout->addStretch();
     layout->addWidget(topToolbar);
     setMinimumSize(160, 120);
 
     m_filterEdit = new QLineEdit(this);
-    m_filterEdit->setPlaceholderText("Filter model elements...");
+    m_filterEdit->setPlaceholderText(ea::gui::trq("tree.filter_placeholder"));
     ea::gui::M3Icons::addSearchIcon(m_filterEdit);
     m_filterEdit->setClearButtonEnabled(true);
+    connect(&ea::gui::LanguageManager::instance(), &ea::gui::LanguageManager::languageChanged, this, [this]() {
+        if (m_headerLabel) m_headerLabel->setText(ea::gui::trq("tree.title"));
+        if (m_filterEdit) m_filterEdit->setPlaceholderText(ea::gui::trq("tree.filter_placeholder"));
+    });
     ea::gui::setThemedStyleSheet(m_filterEdit, "background-color: @surfaceContainer; color: @onSurface; border: 1px solid @outline; border-radius: 16px; padding: 4px 12px; font-size: 12px;");
     layout->addWidget(m_filterEdit);
 
@@ -72,18 +77,6 @@ ModelTreeWidget::ModelTreeWidget(ea::Repository& repo, QWidget* parent)
         "QTreeWidget::item:selected { background-color: @primaryContainer; color: @onPrimaryContainer; font-weight: 600; }"
     );
     layout->addWidget(m_tree, 1);
-
-    // Pestañas inferiores: Browser | Inspector (proto3.jpeg)
-    auto bottomTabs = new QTabWidget(this);
-    bottomTabs->addTab(new QWidget(), "Browser");
-    bottomTabs->addTab(new QWidget(), "Inspector");
-    bottomTabs->setFixedHeight(26);
-    ea::gui::setThemedStyleSheet(bottomTabs,
-        "QTabWidget::pane { border: none; background: transparent; }"
-        "QTabBar::tab { background-color: @surfaceLow; color: @onSurfaceMuted; padding: 3px 12px; font-size: 11px; border: 1px solid @outlineVariant; border-bottom: none; border-top-left-radius: 3px; border-top-right-radius: 3px; margin-right: 2px; }"
-        "QTabBar::tab:selected { background-color: @surfaceHigh; color: @primary; font-weight: bold; }"
-    );
-    layout->addWidget(bottomTabs);
 
     connect(m_tree, &QTreeWidget::itemDoubleClicked, this, &ModelTreeWidget::onItemDoubleClicked);
     connect(m_tree, &QTreeWidget::itemClicked, this, &ModelTreeWidget::onItemClicked);

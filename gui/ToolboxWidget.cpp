@@ -1,5 +1,6 @@
 #include "ToolboxWidget.hpp"
 #include "DarkTheme.hpp"
+#include "LanguageManager.hpp"
 #include "M3Icons.hpp"
 #include "UmlIcons.hpp"
 #include <QLabel>
@@ -80,7 +81,14 @@ void ToolboxWidget::setupUi() {
     layout->addWidget(m_title);
 
     m_searchEdit = new QLineEdit(this);
-    m_searchEdit->setPlaceholderText("Search toolbox items...");
+    m_searchEdit->setPlaceholderText(trq("toolbox.search_placeholder"));
+    connect(&LanguageManager::instance(), &LanguageManager::languageChanged, this, [this]() {
+        if (m_searchEdit) m_searchEdit->setPlaceholderText(trq("toolbox.search_placeholder"));
+        const QString title = (m_palette.title == "General" || m_palette.title.empty())
+                                  ? trq("toolbox.general")
+                                  : QString::fromStdString(m_palette.title);
+        if (m_title) m_title->setText(trqf("toolbox.header", {title.toStdString()}));
+    });
     ea::gui::M3Icons::addSearchIcon(m_searchEdit);
     m_searchEdit->setClearButtonEnabled(true);
     ea::gui::setThemedStyleSheet(m_searchEdit,
@@ -115,7 +123,10 @@ void ToolboxWidget::setPalette(const ea::Palette& palette) {
 }
 
 void ToolboxWidget::populate() {
-    m_title->setText(QString("Toolbox · %1").arg(QString::fromStdString(m_palette.title)));
+    const QString title = (m_palette.title == "General" || m_palette.title.empty())
+                              ? trq("toolbox.general")
+                              : QString::fromStdString(m_palette.title);
+    m_title->setText(trqf("toolbox.header", {title.toStdString()}));
     m_tree->clear();
     for (size_t g = 0; g < m_palette.groups.size(); ++g) {
         const auto& group = m_palette.groups[g];

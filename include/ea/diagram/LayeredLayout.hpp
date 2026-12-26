@@ -53,15 +53,16 @@ struct LayoutResult {
 };
 
 struct LayoutOptions {
-    int nodeGap{60};         // horizontal space between symbols of a layer
-    int dummyGap{18};        // space next to a relationship that passes through a layer
-    int layerGap{60};        // minimum vertical space between layers
+    int nodeGap{76};         // horizontal space between symbols of a layer
+    int dummyGap{20};        // space next to a relationship that passes through a layer
+    int layerGap{78};        // minimum vertical space between layers
     int trackSpacing{14};    // between parallel horizontal runs in a channel
     int portSpacing{16};     // between attachment points on one side of a symbol
     int margin{40};
-    int containerPadding{25};
-    int containerTitle{30};
+    int containerPadding{32};
+    int containerTitle{36};
     int maxRowWidth{1800};   // unconnected parts wrap onto a new row past this width
+    bool leftToRight{false}; // true for flow diagrams (Activity, UseCase, Statechart, Component, Deployment)
 };
 
 LayoutResult layered_layout(const std::vector<LayoutNode>& nodes, const std::vector<LayoutEdge>& edges,

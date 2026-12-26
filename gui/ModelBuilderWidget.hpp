@@ -1,22 +1,24 @@
 #pragma once
 
 #include <QWidget>
-#include <QTreeWidget>
-#include <QLineEdit>
-#include <QCheckBox>
-#include <QPushButton>
-#include <QLabel>
-#include <QTextBrowser>
-#include <QTabWidget>
-#include <memory>
 #include "ea/repository/Repository.hpp"
+
+class QComboBox;
+class QLabel;
+class QLineEdit;
+class QPushButton;
+class QTextBrowser;
+class QTreeWidget;
 
 namespace ea::gui {
 
+// Clean, honest UML Templates Catalog (replaces the old fake EA Model Builder chrome)
 class ModelBuilderWidget : public QWidget {
     Q_OBJECT
 public:
     explicit ModelBuilderWidget(ea::Repository& repo, QWidget* parent = nullptr);
+
+    void refreshPackages();
 
 signals:
     void modelCreated(int newPackageId, int newDiagramId);
@@ -28,20 +30,22 @@ private slots:
 
 private:
     void setupUi();
-    void populatePerspectivesTree();
+    void populateTemplatesTree();
+    void populatePackageCombo(const ea::Package& pkg, int depth);
+    QString selectedPatternId() const;
 
     ea::Repository& m_repo;
 
-    QLineEdit* m_parentEdit{nullptr};
-    QCheckBox* m_combineCheck{nullptr};
-    QCheckBox* m_customizeCheck{nullptr};
+    QComboBox* m_packageCombo{nullptr};
+    QLineEdit* m_nameEdit{nullptr};
     QPushButton* m_createBtn{nullptr};
-    QPushButton* m_helpBtn{nullptr};
-
     QLineEdit* m_filterEdit{nullptr};
     QTreeWidget* m_tree{nullptr};
     QTextBrowser* m_previewBrowser{nullptr};
-    QTabWidget* m_bottomTabs{nullptr};
+    QLabel* m_titleLbl{nullptr};
+    QLabel* m_subLbl{nullptr};
+    QLabel* m_pkgLbl{nullptr};
+    QLabel* m_nameLbl{nullptr};
 };
 
 } // namespace ea::gui

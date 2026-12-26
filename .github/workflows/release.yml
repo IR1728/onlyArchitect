@@ -31,23 +31,25 @@ jobs:
       - name: Build & Test
         run: |
           VER="${GITHUB_REF_NAME#v}"
-          if ! echo "$VER" | grep -Eq '^[0-9]+\.[0-9]+'; then VER="1.0.8"; fi
+          if ! echo "$VER" | grep -Eq '^[0-9]+\.[0-9]+'; then VER="1.1.0"; fi
           cmake -B build -DCMAKE_BUILD_TYPE=Release -DONLYARCHITECT_VERSION="$VER"
           cmake --build build -j$(nproc)
           ctest --test-dir build --output-on-failure
       - name: Build Debian/Ubuntu (.deb) installer
         run: |
           VERSION="${GITHUB_REF_NAME#v}"
-          if ! echo "$VERSION" | grep -Eq '^[0-9]+\.[0-9]+'; then VERSION="1.0.8"; fi
+          if ! echo "$VERSION" | grep -Eq '^[0-9]+\.[0-9]+'; then VERSION="1.1.0"; fi
           DEB_DIR="pkg/onlyarchitect_${VERSION}_amd64"
           mkdir -p "$DEB_DIR/DEBIAN" \
                    "$DEB_DIR/usr/bin" \
                    "$DEB_DIR/usr/share/onlyarchitect/fonts" \
+                   "$DEB_DIR/usr/share/onlyarchitect/i18n" \
                    "$DEB_DIR/usr/share/doc/onlyarchitect" \
                    "$DEB_DIR/usr/share/applications" \
                    "$DEB_DIR/usr/share/icons/hicolor/scalable/apps"
           cp build/onlyarchitect build/onlyarchitect-gui build/onlyarchitect-server build/eapx-writer/eapx-writer "$DEB_DIR/usr/bin/"
           cp -r build/fonts/* "$DEB_DIR/usr/share/onlyarchitect/fonts/"
+          cp -r build/i18n/* "$DEB_DIR/usr/share/onlyarchitect/i18n/"
           cp LICENSE THIRD_PARTY_LICENSES.md "$DEB_DIR/usr/share/doc/onlyarchitect/"
           cp packaging/linux/onlyarchitect.desktop "$DEB_DIR/usr/share/applications/"
           cp packaging/linux/onlyarchitect.svg "$DEB_DIR/usr/share/icons/hicolor/scalable/apps/"
@@ -69,10 +71,11 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          mkdir -p AppDir/usr/bin AppDir/usr/share/onlyarchitect/fonts AppDir/usr/share/doc/onlyarchitect AppDir/usr/share/applications AppDir/usr/share/icons/hicolor/scalable/apps
+          mkdir -p AppDir/usr/bin AppDir/usr/share/onlyarchitect/fonts AppDir/usr/share/onlyarchitect/i18n AppDir/usr/share/doc/onlyarchitect AppDir/usr/share/applications AppDir/usr/share/icons/hicolor/scalable/apps
           cp build/onlyarchitect build/onlyarchitect-gui build/onlyarchitect-server build/eapx-writer/eapx-writer AppDir/usr/bin/
           cp "$(command -v mdb-schema)" "$(command -v mdb-tables)" "$(command -v mdb-export)" AppDir/usr/bin/
           cp -r build/fonts/* AppDir/usr/share/onlyarchitect/fonts/
+          cp -r build/i18n/* AppDir/usr/share/onlyarchitect/i18n/
           cp LICENSE THIRD_PARTY_LICENSES.md AppDir/usr/share/doc/onlyarchitect/
           cp packaging/linux/onlyarchitect.desktop AppDir/usr/share/applications/
           cp packaging/linux/onlyarchitect.svg AppDir/usr/share/icons/hicolor/scalable/apps/
@@ -106,6 +109,12 @@ jobs:
             --desktop-file AppDir/usr/share/applications/onlyarchitect.desktop \
             --icon-file AppDir/usr/share/icons/hicolor/scalable/apps/onlyarchitect.svg \
             --plugin qt
+          QT_WL_EGL="/usr/lib/x86_64-linux-gnu/qt6/plugins/wayland-graphics-integration-client/libqt-plugin-wayland-egl.so"
+          if [ -f "$QT_WL_EGL" ] && [ ! -f AppDir/usr/plugins/wayland-graphics-integration-client/libqt-plugin-wayland-egl.so ]; then
+            mkdir -p AppDir/usr/plugins/wayland-graphics-integration-client
+            cp "$QT_WL_EGL" AppDir/usr/plugins/wayland-graphics-integration-client/
+            ./linuxdeploy-x86_64.AppImage --appdir AppDir --deploy-deps-only AppDir/usr/plugins/wayland-graphics-integration-client/libqt-plugin-wayland-egl.so
+          fi
           # Custom AppRun ensures bundled mdbtools, eapx-writer, fonts, Qt plugins, and Wayland/XCB work on every Linux distro
           rm -f AppDir/AppRun
           cat > AppDir/AppRun <<'EOF'
@@ -115,6 +124,7 @@ jobs:
           export LD_LIBRARY_PATH="$HERE/usr/lib:${LD_LIBRARY_PATH:-}"
           export QT_PLUGIN_PATH="$HERE/usr/plugins"
           export ONLYARCHITECT_FONT_DIR="$HERE/usr/share/onlyarchitect/fonts"
+          export ONLYARCHITECT_I18N_DIR="$HERE/usr/share/onlyarchitect/i18n"
           if [ -z "${QT_QPA_PLATFORM:-}" ]; then
             export QT_QPA_PLATFORM="xcb;wayland"
           fi
@@ -132,6 +142,7 @@ jobs:
           # Verify critical bundled libraries & zero missing shared libraries across all binaries and Qt plugins
           test -f AppDir/usr/lib/libssl.so.3 || { echo "ERROR: Missing libssl.so.3" >&2; exit 1; }
           test -f AppDir/usr/lib/libcrypto.so.3 || { echo "ERROR: Missing libcrypto.so.3" >&2; exit 1; }
+          test -f AppDir/usr/plugins/wayland-graphics-integration-client/libqt-plugin-wayland-egl.so || { echo "ERROR: Missing Wayland EGL client plugin" >&2; exit 1; }
           LD_LIBRARY_PATH="$PWD/AppDir/usr/lib" AppDir/usr/bin/eapx-writer --version
           LD_LIBRARY_PATH="$PWD/AppDir/usr/lib" AppDir/usr/bin/eapx-writer --self-test
           LD_LIBRARY_PATH="$PWD/AppDir/usr/lib" AppDir/usr/bin/mdb-schema --version
@@ -175,7 +186,7 @@ jobs:
         run: |
           QT_PREFIX="$(brew --prefix qt@6)"
           VER="${GITHUB_REF_NAME#v}"
-          if ! echo "$VER" | grep -Eq '^[0-9]+\.[0-9]+'; then VER="1.0.8"; fi
+          if ! echo "$VER" | grep -Eq '^[0-9]+\.[0-9]+'; then VER="1.1.0"; fi
           cmake -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$QT_PREFIX" -DONLYARCHITECT_VERSION="$VER"
           cmake --build build -j$(sysctl -n hw.ncpu)
           ctest --test-dir build --output-on-failure
@@ -184,15 +195,16 @@ jobs:
           QT_PREFIX="$(brew --prefix qt@6)"
           MDB_PREFIX="$(brew --prefix mdbtools)"
           VER="${GITHUB_REF_NAME#v}"
-          if ! echo "$VER" | grep -Eq '^[0-9]+\.[0-9]+'; then VER="1.0.8"; fi
+          if ! echo "$VER" | grep -Eq '^[0-9]+\.[0-9]+'; then VER="1.1.0"; fi
           APP_BUNDLE="pkg/onlyArchitect.app"
-          mkdir -p "$APP_BUNDLE/Contents/MacOS" "$APP_BUNDLE/Contents/Frameworks" "$APP_BUNDLE/Contents/Resources/fonts"
+          mkdir -p "$APP_BUNDLE/Contents/MacOS" "$APP_BUNDLE/Contents/Frameworks" "$APP_BUNDLE/Contents/Resources/fonts" "$APP_BUNDLE/Contents/Resources/i18n"
           cp packaging/macos/Info.plist "$APP_BUNDLE/Contents/Info.plist"
           /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $VER" "$APP_BUNDLE/Contents/Info.plist"
           /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $VER" "$APP_BUNDLE/Contents/Info.plist"
           cp build/onlyarchitect-gui build/onlyarchitect build/onlyarchitect-server build/eapx-writer/eapx-writer "$APP_BUNDLE/Contents/MacOS/"
           cp "$MDB_PREFIX/bin/mdb-schema" "$MDB_PREFIX/bin/mdb-tables" "$MDB_PREFIX/bin/mdb-export" "$APP_BUNDLE/Contents/MacOS/"
           cp -r build/fonts/* "$APP_BUNDLE/Contents/Resources/fonts/"
+          cp -r build/i18n/* "$APP_BUNDLE/Contents/Resources/i18n/"
           cp LICENSE THIRD_PARTY_LICENSES.md "$APP_BUNDLE/Contents/Resources/"
           "$QT_PREFIX/bin/macdeployqt" "$APP_BUNDLE" -always-overwrite
           python3 - "$APP_BUNDLE" <<'PY'
@@ -289,6 +301,21 @@ jobs:
         shell: pwsh
         run: |
           & .\tools\eapx-writer\build.ps1 -OutDir (Join-Path $PWD "build\eapx-writer")
+          $outDir = Join-Path $PWD "build\eapx-writer"
+          $crtDirs = @()
+          if ($env:VCToolsRedistDir -and (Test-Path $env:VCToolsRedistDir)) {
+            $crtDirs += Get-ChildItem -Path (Join-Path $env:VCToolsRedistDir "x64") -Directory -Filter "Microsoft.VC*.CRT" -ErrorAction SilentlyContinue | Select-Object -ExpandProperty FullName
+          }
+          $crtDirs += "C:\Windows\System32"
+          foreach ($dll in @("vcruntime140.dll", "vcruntime140_1.dll")) {
+            $found = $null
+            foreach ($dir in $crtDirs) {
+              $cand = Join-Path $dir $dll
+              if (Test-Path $cand) { $found = $cand; break }
+            }
+            if (-not $found) { throw "Missing required MSVC runtime DLL: $dll" }
+            Copy-Item -Force $found (Join-Path $outDir $dll)
+          }
       - uses: msys2/setup-msys2@v2
         with:
           msystem: UCRT64
@@ -305,6 +332,7 @@ jobs:
             mingw-w64-ucrt-x86_64-libiconv
             make
             zip
+            python
       - name: Build mdbtools v1.0.1 for native .eap/.eapx import
         shell: msys2 {0}
         run: |
@@ -328,7 +356,7 @@ jobs:
         shell: msys2 {0}
         run: |
           VER="${GITHUB_REF_NAME#v}"
-          if ! echo "$VER" | grep -Eq '^[0-9]+\.[0-9]+'; then VER="1.0.8"; fi
+          if ! echo "$VER" | grep -Eq '^[0-9]+\.[0-9]+'; then VER="1.1.0"; fi
           cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DONLYARCHITECT_VERSION="$VER"
           cmake --build build -j$(nproc)
           ctest --test-dir build --output-on-failure
@@ -337,8 +365,10 @@ jobs:
         run: |
           mkdir -p pkg/onlyArchitect-windows-x64
           cp build/onlyarchitect.exe build/onlyarchitect-gui.exe build/onlyarchitect-server.exe build/eapx-writer/eapx-writer.exe pkg/onlyArchitect-windows-x64/
+          cp build/eapx-writer/vcruntime140.dll build/eapx-writer/vcruntime140_1.dll pkg/onlyArchitect-windows-x64/
           cp /ucrt64/bin/mdb-schema.exe /ucrt64/bin/mdb-tables.exe /ucrt64/bin/mdb-export.exe pkg/onlyArchitect-windows-x64/
           cp -r build/fonts pkg/onlyArchitect-windows-x64/
+          cp -r build/i18n pkg/onlyArchitect-windows-x64/
           cp LICENSE THIRD_PARTY_LICENSES.md mdbtools-COPYING.txt pkg/onlyArchitect-windows-x64/
           WINDEPLOYQT="$(command -v windeployqt6 || command -v windeployqt-qt6 || command -v /ucrt64/share/qt6/bin/windeployqt || true)"
           if [ -z "$WINDEPLOYQT" ]; then
@@ -380,7 +410,7 @@ jobs:
               "msimg32.dll","opengl32.dll","d3d9.dll","d3d11.dll","d3d12.dll","dxgi.dll","dwrite.dll",
               "d2d1.dll","dcomp.dll","uiautomationcore.dll","authz.dll","winhttp.dll","wininet.dll",
               "cfgmgr32.dll","powrprof.dll","psapi.dll","ntdll.dll","msvcrt.dll","ucrtbase.dll",
-              "vcruntime140.dll","vcruntime140_1.dll","msvcp140.dll","usp10.dll","mscms.dll",
+              "usp10.dll","mscms.dll",
               "cryptui.dll","wintrust.dll","cabinet.dll","msi.dll","normaliz.dll","oleacc.dll",
               "dbghelp.dll","pdh.dll","synchronization.dll","runtimeobject.dll","propsys.dll",
               "kernelbase.dll","gdiplus.dll","glu32.dll","avrt.dll","ksuser.dll","mfplat.dll",
@@ -434,7 +464,7 @@ jobs:
           if (-not (Test-Path $iscc)) {
             choco install innosetup -y --no-progress
           }
-          $ver = if ($env:GITHUB_REF_NAME -match '^v(.+)$') { $Matches[1] } else { "1.0.0" }
+          $ver = if ($env:GITHUB_REF_NAME -match '^v(.+)$') { $Matches[1] } else { "1.1.0" }
           New-Item -ItemType Directory -Force -Path dist-installers | Out-Null
           & $iscc "/DMyAppVersion=$ver" "packaging\windows\installer.iss"
           Move-Item -Force dist-installers\onlyArchitect-Setup-windows-x64.exe .\onlyArchitect-Setup-windows-x64.exe

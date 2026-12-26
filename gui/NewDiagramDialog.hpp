@@ -17,7 +17,8 @@ public:
 
     QString diagramName() const;
     int packageId() const;
-    QString kindKey() const; // key of an ea::UmlDiagramKind
+    QString kindKey() const;    // key of an ea::UmlDiagramKind
+    QString templateId() const; // "" for blank canvas, or a ModelPatternService catalog ID
 
     // For tests and scripted use
     void setDiagramName(const QString& name);
@@ -32,6 +33,7 @@ private:
     QLineEdit* m_nameEdit{nullptr};
     QComboBox* m_packageCombo{nullptr};
     QListWidget* m_kindList{nullptr};
+    QComboBox* m_templateCombo{nullptr};
     QDialogButtonBox* m_buttons{nullptr};
     bool m_nameEditedByUser{false};
 };

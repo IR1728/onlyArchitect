@@ -50,4 +50,5 @@ private:
     ea::Repository& m_repo;
     QTreeWidget* m_tree{nullptr};
     QLineEdit* m_filterEdit{nullptr};
+    class QLabel* m_headerLabel{nullptr};
 };

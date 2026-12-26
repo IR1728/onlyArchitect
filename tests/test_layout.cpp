@@ -279,9 +279,65 @@ int main() {
 
         auto seq = repo.CreateDiagram(pkg, "Secuencia", DiagramType::Sequence);
         assert(!DiagramLayout::LayeredLayout(*seq, repo));
+
+        // --- left-to-right flow layout preserves orthogonality and zero overlap
+        {
+            std::vector<LayoutNode> lrNodes = {{1, 30, 30}, {2, 140, 60}, {3, 50, 50}, {4, 150, 60}, {5, 150, 60}, {6, 30, 30}};
+            std::vector<LayoutEdge> lrEdges = {{1, 1, 2, true}, {2, 2, 3, true}, {3, 3, 4, true}, {4, 3, 5, true}, {5, 4, 6, true}, {6, 5, 6, true}};
+            LayoutOptions lrOpts;
+            lrOpts.leftToRight = true;
+            const auto lrRes = layered_layout(lrNodes, lrEdges, lrOpts);
+            const auto lrM = measure(lrNodes, lrEdges, lrRes);
+            print("left-to-right", lrM);
+            assert(lrM.diagonals == 0 && lrM.overlaps == 0 && lrM.throughNodes == 0 && lrM.collinear == 0);
+            std::map<int, NodePlacement> at;
+            for (const auto& n : lrRes.nodes) at[n.id] = n;
+            assert(at[1].x < at[2].x && at[2].x < at[3].x && at[3].x < at[4].x && at[4].x < at[6].x);
+        }
+
+        // --- SequenceLayout aligns lifelines horizontally & spaces messages strictly in SeqNo order
+        {
+            auto addLL = [&](const char* name, int x) {
+                Element e;
+                e.SetName(name);
+                e.SetType(ObjectType::Lifeline);
+                e.SetPackageID(pkg);
+                auto s = repo.AddElement(e);
+                auto o = std::make_shared<DiagramObject>();
+                o->SetElementID(s->GetElementID());
+                o->SetLeft(x); o->SetRight(x + 110); o->SetTop(-20); o->SetBottom(-260);
+                repo.AddElementToDiagram(*seq, o);
+                return s;
+            };
+            auto l1 = addLL("Actor", 500);
+            auto l2 = addLL("Control", 10);
+            Connector m1, m2;
+            m1.SetType(ConnectorType::Message); m1.SetClientID(l2->GetElementID()); m1.SetSupplierID(l1->GetElementID());
+            m1.SetName("pedir()"); m1.SetSequenceNo(1); m1.SetStartY(-90); m1.SetEndY(-90); m1.SetDiagramID(seq->GetDiagramID());
+            m2.SetType(ConnectorType::Message); m2.SetClientID(l1->GetElementID()); m2.SetSupplierID(l2->GetElementID());
+            m2.SetName("ok"); m2.SetSequenceNo(2); m2.SetStartY(-100); m2.SetEndY(-100); m2.SetDiagramID(seq->GetDiagramID());
+            auto c1 = repo.AddConnector(m1);
+            auto c2 = repo.AddConnector(m2);
+            auto lk1 = std::make_shared<DiagramLink>(); lk1->SetConnectorID(c1->GetConnectorID()); repo.AddConnectorToDiagram(*seq, lk1);
+            auto lk2 = std::make_shared<DiagramLink>(); lk2->SetConnectorID(c2->GetConnectorID()); repo.AddConnectorToDiagram(*seq, lk2);
+            assert(DiagramLayout::SequenceLayout(*seq, repo));
+            assert(c1->GetStartY() == -140 && c2->GetStartY() == -192);
+        }
+
+        // --- ForceDirectedLayout normalizes origin to (minLeft=40, maxTop=-40)
+        {
+            DiagramLayout::ForceDirectedLayout(*diagram, repo, 40);
+            int minL = 1 << 30, maxT = -(1 << 30);
+            for (const auto& o : diagram->GetDiagramObjects()) {
+                minL = std::min(minL, o->GetLeft());
+                maxT = std::max(maxT, o->GetTop());
+            }
+            assert(minL >= 30 && minL <= 50 && maxT <= -30 && maxT >= -50);
+        }
+
         repo.CloseFile();
         std::filesystem::remove(file);
-        std::cout << "  [OK] repository adapter\n";
+        std::cout << "  [OK] repository adapter + LR + SequenceLayout + ForceDirected normalization\n";
     }
 
     std::cout << "All layered layout tests passed\n";

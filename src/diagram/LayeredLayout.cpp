@@ -739,8 +739,8 @@ private:
     }
 
     void assign_tracks_and_y() {
-        std::vector<double> layerH(static_cast<size_t>(m_layerCount), 0.0);
-        for (const auto& n : m_ln) layerH[static_cast<size_t>(n.layer)] = std::max(layerH[static_cast<size_t>(n.layer)], n.h);
+        m_layerH.assign(static_cast<size_t>(m_layerCount), 0.0);
+        for (const auto& n : m_ln) m_layerH[static_cast<size_t>(n.layer)] = std::max(m_layerH[static_cast<size_t>(n.layer)], n.h);
         double y = 0;
         for (int r = 0; r < m_layerCount; ++r) {
             for (int ln : m_layers[static_cast<size_t>(r)]) m_layerTop[ln] = y;
@@ -759,7 +759,7 @@ private:
             std::vector<int> track;
             const int tracks = assign_tracks(horizontal, track);
             const double gap = std::max<double>(m_o.layerGap, (tracks + 1) * m_o.trackSpacing + 16.0);
-            const double bottom = y + layerH[static_cast<size_t>(r)];
+            const double bottom = y + m_layerH[static_cast<size_t>(r)];
             const double first = bottom + (gap - (tracks > 0 ? (tracks - 1) * m_o.trackSpacing : 0)) / 2.0;
             for (size_t k = 0; k < horizontal.size(); ++k) {
                 m_segs[static_cast<size_t>(horizontal[k])].y = first + track[k] * m_o.trackSpacing;
@@ -774,10 +774,13 @@ private:
         for (size_t ln = 0; ln < m_ln.size(); ++ln) {
             const auto& n = m_ln[ln];
             if (n.real < 0) continue;
-            const double top = m_layerTop[static_cast<int>(ln)];
+            // Center smaller symbols vertically within their layer so short nodes (InitialNode,
+            // Decision) line up with taller actions without shrinking inter-layer routing channels.
+            const double layerHeight = m_layerH[static_cast<size_t>(n.layer)];
+            const double top = m_layerTop[static_cast<int>(ln)] + (layerHeight - n.h) / 2.0;
             out.positions.emplace_back(m_nodes[static_cast<size_t>(n.real)], Pt{n.x, top});
             out.width = std::max(out.width, n.x + n.w);
-            out.height = std::max(out.height, top + n.h);
+            out.height = std::max(out.height, m_layerTop[static_cast<int>(ln)] + layerHeight);
         }
         for (const auto& o : m_oriented) {
             const auto& le = m_edges[static_cast<size_t>(o.local)];
@@ -809,6 +812,7 @@ private:
     std::vector<Seg> m_segs;
     std::vector<std::vector<int>> m_layers;
     std::unordered_map<int, double> m_layerTop;
+    std::vector<double> m_layerH;
 };
 
 // ------------------------------------------------------------------------------------------------
@@ -999,7 +1003,7 @@ private:
 class Engine {
 public:
     Engine(const std::vector<LayoutNode>& nodes, const std::vector<LayoutEdge>& edges, const LayoutOptions& o)
-        : m_in(nodes), m_edges(edges), m_o(o) {}
+        : m_in(nodes), m_edges(edges), m_o(o), m_transposed(o.leftToRight) {}
 
     LayoutResult run() {
         const size_t n = m_in.size();
@@ -1011,8 +1015,10 @@ public:
         m_w.resize(n);
         m_h.resize(n);
         for (size_t i = 0; i < n; ++i) {
-            m_w[i] = std::max(m_in[i].width, 10);
-            m_h[i] = std::max(m_in[i].height, 10);
+            const double iw = std::max(m_in[i].width, 10);
+            const double ih = std::max(m_in[i].height, 10);
+            m_w[i] = m_transposed ? ih : iw;
+            m_h[i] = m_transposed ? iw : ih;
             auto it = m_index.find(m_in[i].parent);
             if (m_in[i].parent != 0 && it != m_index.end() && it->second != static_cast<int>(i)) m_parent[i] = it->second;
         }
@@ -1049,8 +1055,11 @@ public:
         };
         for (size_t i = 0; i < n; ++i) {
             const Pt p = absolute(static_cast<int>(i));
-            result.nodes.push_back({m_in[i].id, static_cast<int>(std::lround(p.first)), static_cast<int>(std::lround(p.second)),
-                                    static_cast<int>(std::lround(m_w[i])), static_cast<int>(std::lround(m_h[i]))});
+            const int px = static_cast<int>(std::lround(m_transposed ? p.second : p.first));
+            const int py = static_cast<int>(std::lround(m_transposed ? p.first : p.second));
+            const int pw = static_cast<int>(std::lround(m_transposed ? m_h[i] : m_w[i]));
+            const int ph = static_cast<int>(std::lround(m_transposed ? m_w[i] : m_h[i]));
+            result.nodes.push_back({m_in[i].id, px, py, pw, ph});
         }
         // Routes through the channels first; what they draw is what the other routes must avoid
         auto rect = [&](size_t i) { return Rect{abs[i].first, abs[i].second, m_w[i], m_h[i]}; };
@@ -1075,7 +1084,11 @@ public:
         }
         for (size_t e = 0; e < m_edges.size(); ++e) {
             EdgeRoute route{m_edges[e].id, {}};
-            for (const auto& p : routes[e]) route.points.emplace_back(static_cast<int>(std::lround(p.first)), static_cast<int>(std::lround(p.second)));
+            for (const auto& p : routes[e]) {
+                const int rx = static_cast<int>(std::lround(m_transposed ? p.second : p.first));
+                const int ry = static_cast<int>(std::lround(m_transposed ? p.first : p.second));
+                route.points.emplace_back(rx, ry);
+            }
             result.routes.push_back(std::move(route));
         }
         return result;
@@ -1085,6 +1098,7 @@ private:
     Pt content_origin(int frame, const std::function<Pt(int)>& absolute) const {
         if (frame < 0) return {static_cast<double>(m_o.margin), static_cast<double>(m_o.margin)};
         const Pt p = absolute(frame);
+        if (m_transposed) return {p.first + m_o.containerPadding + m_o.containerTitle, p.second + m_o.containerPadding};
         return {p.first + m_o.containerPadding, p.second + m_o.containerPadding + m_o.containerTitle};
     }
 
@@ -1100,8 +1114,13 @@ private:
             const auto& kids = m_children[static_cast<size_t>(m)];
             if (kids.empty()) continue;
             const Pt size = layout_level(kids, m);
-            m_w[static_cast<size_t>(m)] = std::max(size.first + 2.0 * m_o.containerPadding, 120.0);
-            m_h[static_cast<size_t>(m)] = size.second + 2.0 * m_o.containerPadding + m_o.containerTitle;
+            if (m_transposed) {
+                m_w[static_cast<size_t>(m)] = size.first + 2.0 * m_o.containerPadding + m_o.containerTitle;
+                m_h[static_cast<size_t>(m)] = std::max(size.second + 2.0 * m_o.containerPadding, 120.0);
+            } else {
+                m_w[static_cast<size_t>(m)] = std::max(size.first + 2.0 * m_o.containerPadding, 120.0);
+                m_h[static_cast<size_t>(m)] = size.second + 2.0 * m_o.containerPadding + m_o.containerTitle;
+            }
         }
 
         std::unordered_map<int, int> local;
@@ -1226,6 +1245,7 @@ private:
     const std::vector<LayoutNode>& m_in;
     const std::vector<LayoutEdge>& m_edges;
     const LayoutOptions& m_o;
+    bool m_transposed{false};
     std::unordered_map<int, int> m_index;
     std::vector<int> m_parent;
     std::vector<std::vector<int>> m_children;

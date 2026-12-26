@@ -2,17 +2,27 @@
 #include <QBuffer>
 #include "TikzPaintDevice.hpp"
 #include "DarkTheme.hpp"
+#include "LanguageManager.hpp"
 #include "M3Icons.hpp"
 #include "UndoableEdit.hpp"
 #include "EditConnectorDialog.hpp"
 #include "EditElementDialog.hpp"
 #include "ea/diagram/DiagramRenderer.hpp"
 #include "ea/diagram/DiagramLayout.hpp"
+#include "ea/validation/ConnectionRules.hpp"
 #include "ea/export/Exporters.hpp"
+#include "ea/model/Attribute.hpp"
+#include "ea/model/Method.hpp"
 #include "ea/editor/FeatureText.hpp"
 #include "ea/core/Utils.hpp"
 #include "ea/diagram/ObjectStyle.hpp"
 #include <QColorDialog>
+#include <QClipboard>
+#include <QDialogButtonBox>
+#include <QListWidget>
+#include <QPageLayout>
+#include <QPageSize>
+#include <QPdfWriter>
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDialog>
@@ -866,9 +876,10 @@ void DiagramView::addNewElement(ea::ObjectType type, const QString& defaultName)
     if (!m_diagram) return;
 
     bool ok = false;
-    QString title = QString("Add %1").arg(QString::fromStdString(to_string(type)));
-    QString name = QInputDialog::getText(this, title, "Element Name:", QLineEdit::Normal,
-                                        defaultName.isEmpty() ? QString("New%1").arg(QString::fromStdString(to_string(type))) : defaultName, &ok);
+    const QString kind = QString::fromStdString(to_string(type));
+    const QString title = ea::gui::trqf("canvas.add_element_title", {kind.toStdString()});
+    const QString fallback = defaultName.isEmpty() ? QString("New%1").arg(kind) : defaultName;
+    const QString name = QInputDialog::getText(this, title, ea::gui::trq("canvas.add_element_prompt"), QLineEdit::Normal, fallback, &ok);
     if (!ok || name.isEmpty()) return;
 
     // Centred in the current view
@@ -1045,19 +1056,70 @@ void DiagramView::dropEvent(QDropEvent* event) {
 void DiagramView::createConnectorBetween(DiagramElementItem* startItem, DiagramElementItem* endItem) {
     if (!startItem || !endItem || startItem == endItem || !m_diagram) return;
 
-    QStringList types = {"Association", "Generalization (Inheritance)", "Realization", "Dependency", "Composition", "Aggregation"};
-    bool ok = false;
-    QString chosen = QInputDialog::getItem(this, "Create Connector", "Connector Type:", types, 0, false, &ok);
-    if (!ok) return;
+    const auto src = m_repo.GetElementByID(startItem->getElementId());
+    const auto dst = m_repo.GetElementByID(endItem->getElementId());
+    if (!src || !dst) return;
 
-    ea::ConnectorType ctype = ea::ConnectorType::Association;
-    if (chosen.startsWith("Generalization")) ctype = ea::ConnectorType::Generalization;
-    else if (chosen == "Realization") ctype = ea::ConnectorType::Realization;
-    else if (chosen == "Dependency") ctype = ea::ConnectorType::Dependency;
-    else if (chosen == "Composition") ctype = ea::ConnectorType::Composition;
-    else if (chosen == "Aggregation") ctype = ea::ConnectorType::Aggregation;
+    const auto lookup = [this](int id) { return m_repo.GetElementByID(id); };
+    const auto suggestions = ea::validation::suggest_connections(*src, *dst, m_diagram->GetType(), lookup);
+    if (suggestions.empty()) {
+        emit editRejected(ea::gui::trqf("canvas.no_valid_relation", {to_string(src->GetType()), to_string(dst->GetType())}));
+        return;
+    }
 
-    addConnector(startItem->getElementId(), endItem->getElementId(), ctype);
+    // Single valid choice (e.g. Actor → UseCase, Note → anything, Activity flow): connect directly in 1 click!
+    if (suggestions.size() == 1) {
+        addConnector(src->GetElementID(), dst->GetElementID(),
+                     suggestions.front().type, QString::fromStdString(suggestions.front().stereotype));
+        return;
+    }
+
+    QDialog dlg(this);
+    dlg.setWindowTitle(ea::gui::trq("canvas.link_dialog_title"));
+    dlg.setMinimumWidth(420);
+    auto* root = new QVBoxLayout(&dlg);
+    auto* header = new QLabel(
+        QString("<b>%1</b> → <b>%2</b>")
+            .arg(QString::fromStdString(src->GetName()).toHtmlEscaped(),
+                 QString::fromStdString(dst->GetName()).toHtmlEscaped()),
+        &dlg);
+    root->addWidget(header);
+
+    auto* list = new QListWidget(&dlg);
+    for (const auto& s : suggestions) {
+        const QString prefix = s.recommended ? QStringLiteral("★ ") : QStringLiteral("    ");
+        list->addItem(prefix + QString::fromStdString(s.label));
+    }
+    list->setCurrentRow(0);
+    root->addWidget(list, 1);
+
+    auto* hintLbl = new QLabel(&dlg);
+    hintLbl->setWordWrap(true);
+    ea::gui::setThemedStyleSheet(hintLbl, "color: @onSurfaceMuted; font-size: 11.5px; padding: 4px 2px;");
+    root->addWidget(hintLbl);
+
+    auto updateHint = [&](int row) {
+        if (row >= 0 && row < static_cast<int>(suggestions.size())) {
+            hintLbl->setText(QString::fromStdString(suggestions[static_cast<size_t>(row)].hint));
+        }
+    };
+    updateHint(0);
+    connect(list, &QListWidget::currentRowChanged, &dlg, updateHint);
+    connect(list, &QListWidget::itemDoubleClicked, &dlg, &QDialog::accept);
+
+    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dlg);
+    buttons->button(QDialogButtonBox::Ok)->setText(ea::gui::trq("canvas.link_connect_btn"));
+    buttons->button(QDialogButtonBox::Cancel)->setText(ea::gui::trq("canvas.link_cancel_btn"));
+    root->addWidget(buttons);
+    connect(buttons, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
+    connect(buttons, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
+
+    if (dlg.exec() != QDialog::Accepted) return;
+    const int row = list->currentRow();
+    if (row < 0 || row >= static_cast<int>(suggestions.size())) return;
+    const auto& chosen = suggestions[static_cast<size_t>(row)];
+    addConnector(src->GetElementID(), dst->GetElementID(),
+                 chosen.type, QString::fromStdString(chosen.stereotype));
 }
 
 bool DiagramView::setSymbolColor(const std::vector<int>& elementIds, SymbolColorPart part, const QColor& color) {
@@ -1168,7 +1230,8 @@ void DiagramView::renameSelection() {
 
 void DiagramView::onAddAttributeRequested(int elementId) {
     bool ok = false;
-    QString name = QInputDialog::getText(this, "Add Attribute", "Attribute name:", QLineEdit::Normal, "newAttr", &ok);
+    QString name = QInputDialog::getText(this, ea::gui::trq("canvas.add_attr_title"),
+                                         ea::gui::trq("canvas.add_attr_prompt"), QLineEdit::Normal, "newAttr", &ok);
     if (!ok || name.isEmpty()) return;
     modifyElement(elementId, QString("Añadir atributo %1").arg(name), [&name](ea::Element& elem) {
         elem.GetAttributes().AddNew(name.toStdString(), "int");
@@ -1177,11 +1240,161 @@ void DiagramView::onAddAttributeRequested(int elementId) {
 
 void DiagramView::onAddOperationRequested(int elementId) {
     bool ok = false;
-    QString name = QInputDialog::getText(this, "Add Operation", "Operation name:", QLineEdit::Normal, "newOperation", &ok);
+    QString name = QInputDialog::getText(this, ea::gui::trq("canvas.add_op_title"),
+                                         ea::gui::trq("canvas.add_op_prompt"), QLineEdit::Normal, "newOperation", &ok);
     if (!ok || name.isEmpty()) return;
     modifyElement(elementId, QString("Añadir operación %1").arg(name), [&name](ea::Element& elem) {
         elem.GetMethods().AddNew(name.toStdString(), "void");
     });
+}
+
+void DiagramView::duplicateSelection() {
+    if (!m_diagram || !m_scene) return;
+    std::vector<DiagramElementItem*> selected;
+    for (auto* item : m_scene->selectedItems()) {
+        if (auto* elemItem = dynamic_cast<DiagramElementItem*>(item); elemItem && elemItem->getElement()) {
+            selected.push_back(elemItem);
+        }
+    }
+    if (selected.empty()) return;
+
+    std::vector<std::shared_ptr<ea::editor::AddElementCommand>> addCmds;
+    std::vector<std::shared_ptr<ea::editor::Command>> parts;
+    for (auto* item : selected) {
+        auto src = item->getElement();
+        auto copy = std::make_shared<ea::Element>();
+        copy->SetName(src->GetName() + " (copia)");
+        copy->SetType(src->GetType());
+        copy->SetPackageID(src->GetPackageID() > 0 ? src->GetPackageID() : m_diagram->GetPackageID());
+        copy->SetStereotype(src->GetStereotype());
+        copy->SetNType(src->GetNType());
+        copy->SetNotes(src->GetNotes());
+        copy->SetAbstract(src->IsAbstract());
+        copy->SetStatus(src->GetStatus());
+        copy->SetVersion(src->GetVersion());
+        for (const auto& a : src->GetAttributes()) {
+            if (!a) continue;
+            auto na = std::make_shared<ea::Attribute>(*a);
+            na->SetAttributeID(0);
+            na->SetAttributeGUID({});
+            copy->GetAttributes().AddExisting(na);
+        }
+        for (const auto& m : src->GetMethods()) {
+            if (!m) continue;
+            auto nm = std::make_shared<ea::Method>(*m);
+            nm->SetMethodID(0);
+            nm->SetMethodGUID({});
+            copy->GetMethods().AddExisting(nm);
+        }
+        const auto g = item->geometry();
+        const ElementGeometry placement{g.left + 30, g.top - 30, g.right + 30, g.bottom - 30};
+        auto cmd = std::make_shared<ea::editor::AddElementCommand>(editContext(), copy, placement);
+        addCmds.push_back(cmd);
+        parts.push_back(cmd);
+    }
+
+    if (!run(std::make_shared<ea::editor::CompositeCommand>(std::move(parts), "Duplicar selección"))) return;
+    m_scene->clearSelection();
+    for (const auto& cmd : addCmds) {
+        if (auto* created = elementItem(cmd->elementId())) created->setSelected(true);
+    }
+    emit diagramGeometryCommitted();
+}
+
+void DiagramView::alignSelection(AlignMode mode) {
+    if (!m_diagram || !m_scene) return;
+    std::vector<DiagramElementItem*> items;
+    for (auto* item : m_scene->selectedItems()) {
+        if (auto* e = dynamic_cast<DiagramElementItem*>(item)) items.push_back(e);
+    }
+    if (items.size() < 2) return;
+
+    int minL = items.front()->geometry().left;
+    int maxR = items.front()->geometry().right;
+    int maxTopEA = items.front()->geometry().top;     // screen top = -top
+    int minBotEA = items.front()->geometry().bottom;  // screen bottom = -bottom
+    for (auto* it : items) {
+        const auto g = it->geometry();
+        minL = std::min(minL, g.left);
+        maxR = std::max(maxR, g.right);
+        maxTopEA = std::max(maxTopEA, g.top);
+        minBotEA = std::min(minBotEA, g.bottom);
+    }
+    const int centerX = (minL + maxR) / 2;
+    const int centerYEA = (maxTopEA + minBotEA) / 2;
+
+    std::vector<GeometryChange> changes;
+    for (auto* it : items) {
+        const auto b = it->geometry();
+        const int w = b.width();
+        const int h = b.height();
+        ElementGeometry a = b;
+        switch (mode) {
+            case AlignMode::Left:    a.left = minL; a.right = minL + w; break;
+            case AlignMode::Right:   a.right = maxR; a.left = maxR - w; break;
+            case AlignMode::CenterH: a.left = centerX - w / 2; a.right = a.left + w; break;
+            case AlignMode::Top:     a.top = maxTopEA; a.bottom = maxTopEA - h; break;
+            case AlignMode::Bottom:  a.bottom = minBotEA; a.top = minBotEA + h; break;
+            case AlignMode::CenterV: a.top = centerYEA + h / 2; a.bottom = a.top - h; break;
+        }
+        if (!(a == b)) changes.push_back({it->getElementId(), b, a});
+    }
+    if (!changes.empty() && run(std::make_shared<ea::editor::ChangeGeometryCommand>(editContext(), std::move(changes)))) {
+        emit diagramGeometryCommitted();
+    }
+}
+
+void DiagramView::distributeSelection(bool horizontal) {
+    if (!m_diagram || !m_scene) return;
+    std::vector<DiagramElementItem*> items;
+    for (auto* item : m_scene->selectedItems()) {
+        if (auto* e = dynamic_cast<DiagramElementItem*>(item)) items.push_back(e);
+    }
+    if (items.size() < 3) return;
+
+    std::sort(items.begin(), items.end(), [horizontal](DiagramElementItem* a, DiagramElementItem* b) {
+        const auto ga = a->geometry(), gb = b->geometry();
+        return horizontal ? (ga.left + ga.right) < (gb.left + gb.right)
+                          : (-ga.top - ga.bottom) < (-gb.top - gb.bottom);
+    });
+
+    int span = 0;
+    int sumSizes = 0;
+    if (horizontal) {
+        const int start = items.front()->geometry().left;
+        const int end = items.back()->geometry().right;
+        span = end - start;
+        for (auto* it : items) sumSizes += it->geometry().width();
+    } else {
+        const int start = -items.front()->geometry().top;
+        const int end = -items.back()->geometry().bottom;
+        span = end - start;
+        for (auto* it : items) sumSizes += it->geometry().height();
+    }
+    const double gap = static_cast<double>(span - sumSizes) / static_cast<double>(items.size() - 1);
+
+    std::vector<GeometryChange> changes;
+    double cursor = horizontal ? items.front()->geometry().left : -items.front()->geometry().top;
+    for (size_t i = 0; i < items.size(); ++i) {
+        const auto b = items[i]->geometry();
+        ElementGeometry a = b;
+        if (horizontal) {
+            const int w = b.width();
+            a.left = static_cast<int>(std::lround(cursor));
+            a.right = a.left + w;
+            cursor += w + gap;
+        } else {
+            const int h = b.height();
+            const int topScreen = static_cast<int>(std::lround(cursor));
+            a.top = -topScreen;
+            a.bottom = -(topScreen + h);
+            cursor += h + gap;
+        }
+        if (!(a == b)) changes.push_back({items[i]->getElementId(), b, a});
+    }
+    if (!changes.empty() && run(std::make_shared<ea::editor::ChangeGeometryCommand>(editContext(), std::move(changes)))) {
+        emit diagramGeometryCommitted();
+    }
 }
 
 void DiagramView::applyAutoLayout() {
@@ -1194,16 +1407,53 @@ void DiagramView::applyAutoLayout() {
         before.emplace(id, item->geometry());
     }
 
+    if (isInteractionDiagram()) {
+        std::vector<ea::sequence::MessagePlacement> beforeMsgs;
+        for (const auto& link : m_diagram->GetDiagramLinks()) {
+            if (!link || link->IsHidden()) continue;
+            auto conn = m_repo.GetConnectorByID(link->GetConnectorID());
+            if (conn && conn->GetType() == ea::ConnectorType::Message) {
+                beforeMsgs.push_back({conn->GetConnectorID(),
+                                      {ea::sequence::message_y(*conn), conn->GetSequenceNo()},
+                                      {}});
+            }
+        }
+        if (!ea::DiagramLayout::SequenceLayout(*m_diagram, m_repo)) return;
+
+        std::vector<GeometryChange> changes;
+        for (const auto& obj : m_diagram->GetDiagramObjects()) {
+            if (!obj) continue;
+            auto it = before.find(obj->GetElementID());
+            const auto after = ElementGeometry::of(*obj);
+            if (it != before.end() && !(after == it->second)) changes.push_back({obj->GetElementID(), it->second, after});
+        }
+        for (auto& mp : beforeMsgs) {
+            if (auto conn = m_repo.GetConnectorByID(mp.connectorId)) {
+                mp.after = {ea::sequence::message_y(*conn), conn->GetSequenceNo()};
+            }
+        }
+        std::erase_if(beforeMsgs, [](const auto& m) { return m.before == m.after; });
+
+        std::vector<std::shared_ptr<ea::editor::Command>> parts;
+        if (!changes.empty()) parts.push_back(std::make_shared<ea::editor::ChangeGeometryCommand>(editContext(), std::move(changes)));
+        if (!beforeMsgs.empty()) parts.push_back(std::make_shared<ea::editor::PlaceMessagesCommand>(editContext(), std::move(beforeMsgs), "Ordenar mensajes"));
+        if (parts.empty()) return;
+        if (run(std::make_shared<ea::editor::CompositeCommand>(std::move(parts), "Ordenar secuencia"))) {
+            refreshActivations();
+            m_scene->setSceneRect(m_scene->itemsBoundingRect().adjusted(-200, -200, 400, 400));
+            fitInView();
+            emit diagramGeometryCommitted();
+        }
+        return;
+    }
+
     std::vector<ea::editor::LinkRouteChange> routes;
     for (const auto& link : m_diagram->GetDiagramLinks()) {
         if (link) routes.push_back({link->GetConnectorID(), link->GetPath(), link->GetGeometry(), {}, {}});
     }
 
     // The layout rewrites the DiagramObjects and the bend points; the commands apply them (and can undo them)
-    if (!ea::DiagramLayout::LayeredLayout(*m_diagram, m_repo)) {
-        emit editRejected("El diagrama de secuencia conserva su disposición: el orden vertical de los mensajes es su significado.");
-        return;
-    }
+    if (!ea::DiagramLayout::LayeredLayout(*m_diagram, m_repo)) return;
 
     std::vector<GeometryChange> changes;
     for (const auto& obj : m_diagram->GetDiagramObjects()) {
@@ -1227,7 +1477,11 @@ void DiagramView::applyAutoLayout() {
     if (!changes.empty()) parts.push_back(std::make_shared<ea::editor::ChangeGeometryCommand>(editContext(), std::move(changes)));
     if (!routes.empty()) parts.push_back(std::make_shared<ea::editor::ChangeLinkRoutesCommand>(editContext(), std::move(routes)));
     if (parts.empty()) return;
-    if (run(std::make_shared<ea::editor::CompositeCommand>(std::move(parts), "Diseño automático"))) emit diagramGeometryCommitted();
+    if (run(std::make_shared<ea::editor::CompositeCommand>(std::move(parts), "Diseño automático"))) {
+        m_scene->setSceneRect(m_scene->itemsBoundingRect().adjusted(-200, -200, 400, 400));
+        fitInView();
+        emit diagramGeometryCommitted();
+    }
 }
 
 void DiagramView::onRemoveElementRequested(int elementId) {
@@ -1462,37 +1716,144 @@ void DiagramView::contextMenuEvent(QContextMenuEvent* event) {
         return;
     }
 
-    // Background diagram context menu
+    // Background diagram context menu (localized via resources/i18n/*.json & contextual to diagram type)
     QMenu menu(this);
-    auto undoAct = menu.addAction(QString("↶ Deshacer %1").arg(m_undoStack->undoText()));
+    auto undoAct = menu.addAction(ea::gui::trqf("canvas.undo_fmt", {m_undoStack->undoText().toStdString()}));
     undoAct->setEnabled(m_undoStack->canUndo());
-    auto redoAct = menu.addAction(QString("↷ Rehacer %1").arg(m_undoStack->redoText()));
+    auto redoAct = menu.addAction(ea::gui::trqf("canvas.redo_fmt", {m_undoStack->redoText().toStdString()}));
     redoAct->setEnabled(m_undoStack->canRedo());
     menu.addSeparator();
-    auto addClassAct = menu.addAction(ea::gui::M3Icons::icon("view_agenda"), "Add Class");
-    auto addInterfaceAct = menu.addAction(ea::gui::M3Icons::icon("radio_button_unchecked"), "Add Interface");
-    auto addNoteAct = menu.addAction(ea::gui::M3Icons::icon("sticky_note_2"), "Add Note");
+
+    struct QuickAdd { QAction* action; ea::ObjectType type; QString defaultName; };
+    std::vector<QuickAdd> quickAdds;
+    auto addQuick = [&](const QString& icon, const QString& label, ea::ObjectType type, const QString& defaultName) {
+        quickAdds.push_back({menu.addAction(ea::gui::M3Icons::icon(icon), label), type, defaultName});
+    };
+
+    const ea::DiagramType dtype = m_diagram ? m_diagram->GetType() : ea::DiagramType::Logical;
+    switch (dtype) {
+        case ea::DiagramType::UseCase:
+            addQuick("person", ea::gui::trq("canvas.add_actor"), ea::ObjectType::Actor, "Actor");
+            addQuick("radio_button_unchecked", ea::gui::trq("canvas.add_use_case"), ea::ObjectType::UseCase, "UseCase");
+            addQuick("crop_square", ea::gui::trq("canvas.add_boundary"), ea::ObjectType::Boundary, "System");
+            addQuick("sticky_note_2", ea::gui::trq("canvas.add_note"), ea::ObjectType::Note, "Note");
+            break;
+        case ea::DiagramType::Sequence:
+        case ea::DiagramType::Communication:
+            addQuick("view_column", ea::gui::trq("canvas.add_lifeline"), ea::ObjectType::Lifeline, "Component");
+            addQuick("person", ea::gui::trq("canvas.add_actor"), ea::ObjectType::Actor, "Actor");
+            addQuick("sticky_note_2", ea::gui::trq("canvas.add_note"), ea::ObjectType::Note, "Note");
+            break;
+        case ea::DiagramType::Activity:
+            addQuick("smart_button", ea::gui::trq("canvas.add_action"), ea::ObjectType::Action, "Action");
+            addQuick("diamond", ea::gui::trq("canvas.add_decision"), ea::ObjectType::Decision, "Condition?");
+            addQuick("horizontal_rule", ea::gui::trq("canvas.add_fork"), ea::ObjectType::ForkNode, "Fork");
+            addQuick("horizontal_rule", ea::gui::trq("canvas.add_join"), ea::ObjectType::JoinNode, "Join");
+            addQuick("circle", ea::gui::trq("canvas.add_initial"), ea::ObjectType::InitialNode, "");
+            addQuick("adjust", ea::gui::trq("canvas.add_final"), ea::ObjectType::FinalState, "");
+            addQuick("sticky_note_2", ea::gui::trq("canvas.add_note"), ea::ObjectType::Note, "Note");
+            break;
+        case ea::DiagramType::Statechart:
+            addQuick("rounded_corner", ea::gui::trq("canvas.add_state"), ea::ObjectType::State, "State");
+            addQuick("circle", ea::gui::trq("canvas.add_initial_state"), ea::ObjectType::InitialNode, "");
+            addQuick("adjust", ea::gui::trq("canvas.add_final_state"), ea::ObjectType::FinalState, "");
+            addQuick("sticky_note_2", ea::gui::trq("canvas.add_note"), ea::ObjectType::Note, "Note");
+            break;
+        case ea::DiagramType::Component:
+            addQuick("extension", ea::gui::trq("canvas.add_component"), ea::ObjectType::Component, "Component");
+            addQuick("radio_button_unchecked", ea::gui::trq("canvas.add_interface"), ea::ObjectType::Interface, "IInterface");
+            addQuick("description", ea::gui::trq("canvas.add_artifact"), ea::ObjectType::Artifact, "Artifact");
+            addQuick("sticky_note_2", ea::gui::trq("canvas.add_note"), ea::ObjectType::Note, "Note");
+            break;
+        case ea::DiagramType::Deployment:
+            addQuick("dns", ea::gui::trq("canvas.add_node"), ea::ObjectType::Node, "Server");
+            addQuick("devices", ea::gui::trq("canvas.add_device"), ea::ObjectType::Device, "Device");
+            addQuick("description", ea::gui::trq("canvas.add_artifact"), ea::ObjectType::Artifact, "Artifact");
+            addQuick("extension", ea::gui::trq("canvas.add_component"), ea::ObjectType::Component, "Service");
+            addQuick("sticky_note_2", ea::gui::trq("canvas.add_note"), ea::ObjectType::Note, "Note");
+            break;
+        case ea::DiagramType::Package:
+            addQuick("folder", ea::gui::trq("canvas.add_package"), ea::ObjectType::Package, "Package");
+            addQuick("sticky_note_2", ea::gui::trq("canvas.add_note"), ea::ObjectType::Note, "Note");
+            break;
+        default:
+            addQuick("view_agenda", ea::gui::trq("canvas.add_class"), ea::ObjectType::Class, "NewClass");
+            addQuick("radio_button_unchecked", ea::gui::trq("canvas.add_interface"), ea::ObjectType::Interface, "INewInterface");
+            addQuick("list_alt", ea::gui::trq("canvas.add_enum"), ea::ObjectType::Enumeration, "NewEnum");
+            addQuick("sticky_note_2", ea::gui::trq("canvas.add_note"), ea::ObjectType::Note, "Note");
+            break;
+    }
+
     menu.addSeparator();
-    auto linkAct = menu.addAction(ea::gui::M3Icons::icon("link"), "Link Elements Mode");
+    auto linkAct = menu.addAction(ea::gui::M3Icons::icon("link"), ea::gui::trq("canvas.connect"));
+    auto copyImgAct = menu.addAction(ea::gui::M3Icons::icon("content_copy"), ea::gui::trq("canvas.copy_image"));
+
+    int selectedElemCount = 0;
+    for (auto* it : m_scene->selectedItems()) {
+        if (dynamic_cast<DiagramElementItem*>(it)) ++selectedElemCount;
+    }
+    QAction* dupAct = nullptr;
+    QAction* alignLeftAct = nullptr;
+    QAction* alignCenterHAct = nullptr;
+    QAction* alignRightAct = nullptr;
+    QAction* alignTopAct = nullptr;
+    QAction* alignCenterVAct = nullptr;
+    QAction* alignBottomAct = nullptr;
+    QAction* distHAct = nullptr;
+    QAction* distVAct = nullptr;
+    if (selectedElemCount >= 1) {
+        dupAct = menu.addAction(ea::gui::M3Icons::icon("content_copy"), ea::gui::trq("canvas.duplicate"));
+    }
+    if (selectedElemCount >= 2) {
+        QMenu* alignMenu = menu.addMenu(ea::gui::trq("canvas.align_menu"));
+        alignLeftAct = alignMenu->addAction(ea::gui::trq("ribbon.btn.align_left"));
+        alignCenterHAct = alignMenu->addAction(ea::gui::trq("ribbon.btn.align_center_h"));
+        alignRightAct = alignMenu->addAction(ea::gui::trq("ribbon.btn.align_right"));
+        alignMenu->addSeparator();
+        alignTopAct = alignMenu->addAction(ea::gui::trq("ribbon.btn.align_top"));
+        alignCenterVAct = alignMenu->addAction(ea::gui::trq("ribbon.btn.align_center_v"));
+        alignBottomAct = alignMenu->addAction(ea::gui::trq("ribbon.btn.align_bottom"));
+        if (selectedElemCount >= 3) {
+            alignMenu->addSeparator();
+            distHAct = alignMenu->addAction(ea::gui::trq("ribbon.btn.dist_h"));
+            distVAct = alignMenu->addAction(ea::gui::trq("ribbon.btn.dist_v"));
+        }
+    }
+
     menu.addSeparator();
-    auto autoFitAct = menu.addAction(ea::gui::M3Icons::icon("fit_screen"), "Ajustar tamaño ideal de cajas (Auto-Fit)");
-    auto autoLayoutAct = menu.addAction(ea::gui::M3Icons::icon("auto_awesome"), "Auto-Layout (Spring / Force-directed)");
-    auto toggleTitleAct = menu.addAction(m_showCanvasTitle ? "Ocultar título en el lienzo" : "Mostrar título en el lienzo");
-    auto saveAct = menu.addAction(ea::gui::M3Icons::icon("save"), "Save Diagram Layout");
+    auto autoFitAct = menu.addAction(ea::gui::M3Icons::icon("view_compact"), ea::gui::trq("canvas.auto_fit"));
+    auto autoLayoutAct = menu.addAction(ea::gui::M3Icons::icon("auto_awesome"), ea::gui::trq("canvas.auto_layout"));
+    auto toggleTitleAct = menu.addAction(ea::gui::trq(m_showCanvasTitle ? "canvas.hide_title" : "canvas.show_title"));
+    auto saveAct = menu.addAction(ea::gui::M3Icons::icon("save"), ea::gui::trq("canvas.save_layout"));
 
     auto chosen = menu.exec(event->globalPos());
+    if (!chosen) return;
     if (chosen == undoAct) {
         m_undoStack->undo();
     } else if (chosen == redoAct) {
         m_undoStack->redo();
-    } else if (chosen == addClassAct) {
-        addNewElement(ea::ObjectType::Class, "NewClass");
-    } else if (chosen == addInterfaceAct) {
-        addNewElement(ea::ObjectType::Interface, "NewInterface");
-    } else if (chosen == addNoteAct) {
-        addNewElement(ea::ObjectType::Note, "Note");
     } else if (chosen == linkAct) {
         startLinkMode();
+    } else if (chosen == copyImgAct) {
+        copyToClipboard();
+    } else if (chosen == dupAct) {
+        duplicateSelection();
+    } else if (chosen == alignLeftAct) {
+        alignSelection(AlignMode::Left);
+    } else if (chosen == alignCenterHAct) {
+        alignSelection(AlignMode::CenterH);
+    } else if (chosen == alignRightAct) {
+        alignSelection(AlignMode::Right);
+    } else if (chosen == alignTopAct) {
+        alignSelection(AlignMode::Top);
+    } else if (chosen == alignCenterVAct) {
+        alignSelection(AlignMode::CenterV);
+    } else if (chosen == alignBottomAct) {
+        alignSelection(AlignMode::Bottom);
+    } else if (chosen == distHAct) {
+        distributeSelection(true);
+    } else if (chosen == distVAct) {
+        distributeSelection(false);
     } else if (chosen == autoFitAct) {
         autoFitElementSizes();
     } else if (chosen == toggleTitleAct) {
@@ -1501,12 +1862,24 @@ void DiagramView::contextMenuEvent(QContextMenuEvent* event) {
         applyAutoLayout();
     } else if (chosen == saveAct) {
         saveDiagramLayout();
+    } else {
+        for (const auto& qa : quickAdds) {
+            if (chosen == qa.action) {
+                addNewElement(qa.type, qa.defaultName);
+                break;
+            }
+        }
     }
 }
 
 void DiagramView::keyPressEvent(QKeyEvent* event) {
     if (event->key() == Qt::Key_Escape && m_linkingMode) {
         stopLinkMode();
+        event->accept();
+        return;
+    }
+    if ((event->modifiers() & Qt::ControlModifier) && event->key() == Qt::Key_D) {
+        duplicateSelection();
         event->accept();
         return;
     }
@@ -1605,11 +1978,11 @@ void DiagramView::drawBackground(QPainter* painter, const QRectF& rect) {
         painter->setFont(ea::gui::M3Typography::titleSmall());
         painter->setPen(ea::gui::m3().onSurfaceVariant);
         painter->drawText(hintRect.adjusted(16, 14, -16, -40), Qt::AlignCenter,
-                          "Lienzo vacío — Empieza a modelar");
+                          ea::gui::trq("canvas.empty_title"));
         painter->setFont(ea::gui::M3Typography::bodyMedium());
         painter->setPen(ea::gui::m3().onSurfaceMuted);
         painter->drawText(hintRect.adjusted(16, 40, -16, -12), Qt::AlignCenter | Qt::TextWordWrap,
-                          "Arrastra elementos desde la Toolbox (izquierda) o haz clic derecho aquí.");
+                          ea::gui::trq("canvas.empty_hint"));
         painter->restore();
     }
 }
@@ -1804,11 +2177,9 @@ bool DiagramView::exportToMermaid(const QString& filePath) {
     return file.commit();
 }
 
-void DiagramView::exportToPng(const QString& filePath) {
-    if (!m_diagram || !m_scene) return;
+QImage DiagramView::renderToImage(qreal scale) {
+    if (!m_diagram || !m_scene) return {};
     const QSizeF size = exportSize();
-    // 2x HiDPI crisp export (capped at 8192 px on longest edge to avoid huge allocations)
-    qreal scale = 2.0;
     const qreal maxDim = std::max(size.width(), size.height());
     if (maxDim * scale > 8192.0) scale = 8192.0 / maxDim;
     const QSize pixelSize(std::max(1, static_cast<int>(std::ceil(size.width() * scale))),
@@ -1819,5 +2190,45 @@ void DiagramView::exportToPng(const QString& filePath) {
     painter.scale(scale, scale);
     paintExport(painter);
     painter.end();
-    image.save(filePath, "PNG");
+    return image;
+}
+
+bool DiagramView::copyToClipboard() {
+    const QImage image = renderToImage(2.0);
+    if (image.isNull()) return false;
+    if (QClipboard* cb = QGuiApplication::clipboard()) {
+        cb->setImage(image);
+        return true;
+    }
+    return false;
+}
+
+bool DiagramView::exportToPdf(const QString& filePath) {
+    if (!m_diagram || !m_scene) return false;
+    QSaveFile file(filePath);
+    if (!file.open(QIODevice::WriteOnly)) return false;
+
+    constexpr qreal PtPerPx = 0.75;    // 96 dpi canvas
+    constexpr qreal MaxSidePt = 14400; // PDF limit: 200 inches per side
+    const QSizeF size = exportSize();
+    const qreal scale = std::min({PtPerPx, MaxSidePt / std::max(1.0, size.width()),
+                                  MaxSidePt / std::max(1.0, size.height())});
+
+    QPdfWriter writer(&file);
+    writer.setResolution(72);
+    writer.setTitle(m_diagramName);
+    writer.setCreator(QStringLiteral("onlyArchitect Studio"));
+    writer.setPageLayout(QPageLayout(QPageSize(size * scale, QPageSize::Point),
+                                     QPageLayout::Portrait, QMarginsF()));
+    QPainter painter(&writer);
+    if (!painter.isActive()) return false;
+    painter.scale(scale, scale);
+    paintExport(painter);
+    if (!painter.end()) return false;
+    return file.commit();
+}
+
+void DiagramView::exportToPng(const QString& filePath) {
+    const QImage image = renderToImage(2.0);
+    if (!image.isNull()) image.save(filePath, "PNG");
 }

@@ -1,4 +1,5 @@
 #include "PropertiesWidget.hpp"
+#include "LanguageManager.hpp"
 #include "MultiplicityCombo.hpp"
 #include "DarkTheme.hpp"
 #include <QCheckBox>
@@ -125,25 +126,68 @@ void PropertiesWidget::setupUi() {
     m_tabs->setElideMode(Qt::ElideNone);
     m_tabs->setMinimumSize(160, 120);
     ea::gui::setThemedStyleSheet(m_tabs,
-        "QTabBar::tab { padding: 6px 10px; font-size: 11px; }"
+        "QTabBar::tab { padding: 5px 7px; font-size: 10.5px; }"
     );
     mainLayout->addWidget(m_tabs);
     mainLayout->addWidget(m_errorLabel);
 
-    m_tabs->addTab(buildGeneralTab(), "Element");
-    m_tabs->addTab(new QWidget(this), "Tags");
-    m_tabs->addTab(buildAttributesTab(), "Attributes");
-    m_tabs->addTab(buildOperationsTab(), "Operations");
+    m_tabs->addTab(buildGeneralTab(), ea::gui::trq("props.tab.element"));
+    m_tabs->addTab(buildAttributesTab(), ea::gui::trq("props.tab.attributes"));
+    m_tabs->addTab(buildOperationsTab(), ea::gui::trq("props.tab.operations"));
 
-    m_connectorsTable = featureTable({"Type", "Target", "Direction"}, this);
+    m_connectorsTable = featureTable({ea::gui::trq("props.col.type"), ea::gui::trq("props.col.target"), ea::gui::trq("props.col.direction")}, this);
     m_connectorsTable->setEditTriggers(QAbstractItemView::NoEditTriggers);
     m_connectorsTable->horizontalHeader()->setStretchLastSection(true);
-    m_tabs->addTab(m_connectorsTable, "Connectors");
+    m_tabs->addTab(m_connectorsTable, ea::gui::trq("props.tab.relations"));
+    connect(&ea::gui::LanguageManager::instance(), &ea::gui::LanguageManager::languageChanged, this, [this]() { retranslateUi(); });
+}
+
+void PropertiesWidget::retranslateUi() {
+    if (m_tabs->count() >= 4) {
+        m_tabs->setTabText(0, ea::gui::trq("props.tab.element"));
+        m_tabs->setTabText(1, ea::gui::trq("props.tab.attributes"));
+        m_tabs->setTabText(2, ea::gui::trq("props.tab.operations"));
+        m_tabs->setTabText(3, ea::gui::trq("props.tab.relations"));
+    }
+    if (m_attributesTable) {
+        m_attributesTable->setHorizontalHeaderLabels({ea::gui::trq("props.col.vis"), ea::gui::trq("props.col.name"),
+                                                        ea::gui::trq("props.col.type"), ea::gui::trq("props.col.mult"),
+                                                        ea::gui::trq("props.col.initial"), ea::gui::trq("props.col.static")});
+    }
+    if (m_operationsTable) {
+        m_operationsTable->setHorizontalHeaderLabels({ea::gui::trq("props.col.vis"), ea::gui::trq("props.col.name"),
+                                                        ea::gui::trq("props.col.params"), ea::gui::trq("props.col.return"),
+                                                        ea::gui::trq("props.col.static"), ea::gui::trq("props.col.abstract")});
+    }
+    if (m_connectorsTable) {
+        m_connectorsTable->setHorizontalHeaderLabels({ea::gui::trq("props.col.type"), ea::gui::trq("props.col.target"),
+                                                        ea::gui::trq("props.col.direction")});
+    }
+    if (m_abstractCheck) m_abstractCheck->setText(ea::gui::trq("props.label.abstract"));
+    if (m_secGeneral) m_secGeneral->setText("▼ " + ea::gui::trq("props.section.general"));
+    if (m_secProject) m_secProject->setText("▼ " + ea::gui::trq("props.section.project"));
+    if (m_secNotes) m_secNotes->setText("▼ " + ea::gui::trq("props.section.notes"));
+    if (m_generalForm) {
+        auto setLbl = [&](QWidget* field, const char* key) {
+            if (auto* lbl = qobject_cast<QLabel*>(m_generalForm->labelForField(field))) {
+                lbl->setText(ea::gui::trq(key));
+            }
+        };
+        setLbl(m_nameEdit, "props.label.name");
+        setLbl(m_typeEdit, "props.label.type");
+        setLbl(m_stereotypeEdit, "props.label.stereotype");
+        setLbl(m_aliasEdit, "props.label.alias");
+        setLbl(m_statusCombo, "props.label.status");
+        setLbl(m_versionEdit, "props.label.version");
+        setLbl(m_authorEdit, "props.label.author");
+        setLbl(m_guidEdit, "props.label.guid");
+    }
 }
 
 QWidget* PropertiesWidget::buildGeneralTab() {
     auto* page = new QWidget(this);
     auto* form = new QFormLayout(page);
+    m_generalForm = form;
     form->setLabelAlignment(Qt::AlignRight);
     form->setContentsMargins(ea::gui::M3Spacing::Medium, ea::gui::M3Spacing::Medium, ea::gui::M3Spacing::Medium, ea::gui::M3Spacing::Medium);
     form->setVerticalSpacing(ea::gui::M3Spacing::Medium);  // 12 px between rows
@@ -153,6 +197,7 @@ QWidget* PropertiesWidget::buildGeneralTab() {
         auto* l = new QLabel("▼ " + title, page);
         ea::gui::setThemedStyleSheet(l, kSectionStyle);
         form->addRow(l);
+        return l;
     };
     auto line = [&](const QString& label, const QString& name, bool readOnly = false) {
         auto* e = new QLineEdit(page);
@@ -162,26 +207,26 @@ QWidget* PropertiesWidget::buildGeneralTab() {
         return e;
     };
 
-    section("General");
-    m_nameEdit = line("Name:", "propName");
-    m_typeEdit = line("Type:", "propType", true);
-    m_stereotypeEdit = line("Stereotype:", "propStereotype");
-    m_aliasEdit = line("Alias:", "propAlias");
+    m_secGeneral = section(ea::gui::trq("props.section.general"));
+    m_nameEdit = line(ea::gui::trq("props.label.name"), "propName");
+    m_typeEdit = line(ea::gui::trq("props.label.type"), "propType", true);
+    m_stereotypeEdit = line(ea::gui::trq("props.label.stereotype"), "propStereotype");
+    m_aliasEdit = line(ea::gui::trq("props.label.alias"), "propAlias");
     m_statusCombo = new QComboBox(page);
     m_statusCombo->setObjectName("propStatus");
     m_statusCombo->setEditable(true);
     m_statusCombo->addItems(kStatuses);
-    form->addRow("Status:", m_statusCombo);
-    m_versionEdit = line("Version:", "propVersion");
-    m_abstractCheck = new QCheckBox("Abstract", page);
+    form->addRow(ea::gui::trq("props.label.status"), m_statusCombo);
+    m_versionEdit = line(ea::gui::trq("props.label.version"), "propVersion");
+    m_abstractCheck = new QCheckBox(ea::gui::trq("props.label.abstract"), page);
     m_abstractCheck->setObjectName("propAbstract");
     form->addRow("", m_abstractCheck);
 
-    section("Project");
-    m_authorEdit = line("Author:", "propAuthor");
-    m_guidEdit = line("GUID:", "propGuid", true);
+    m_secProject = section(ea::gui::trq("props.section.project"));
+    m_authorEdit = line(ea::gui::trq("props.label.author"), "propAuthor");
+    m_guidEdit = line(ea::gui::trq("props.label.guid"), "propGuid", true);
 
-    section("Notes");
+    m_secNotes = section(ea::gui::trq("props.section.notes"));
     m_notesEdit = new QPlainTextEdit(page);
     m_notesEdit->setObjectName("propNotes");
     m_notesEdit->setMaximumHeight(90);
@@ -210,6 +255,9 @@ QWidget* PropertiesWidget::buildGeneralTab() {
     scroll->setWidgetResizable(true);
     scroll->setFrameShape(QFrame::NoFrame);
     scroll->setMinimumSize(160, 120);
+    ea::gui::setThemedStyleSheet(page, "QWidget { background-color: @surface; color: @onSurface; }");
+    ea::gui::setThemedStyleSheet(scroll, "QScrollArea { background-color: @surface; border: none; }");
+    scroll->viewport()->setAutoFillBackground(false);
     scroll->setWidget(page);
     return scroll;
 }
@@ -230,7 +278,9 @@ QWidget* PropertiesWidget::buildAttributesTab() {
     bar->addStretch();
     layout->addWidget(m_attributeButtons);
 
-    m_attributesTable = featureTable({"Vis", "Name", "Type", "Mult.", "Initial", "Static"}, page);
+    m_attributesTable = featureTable({ea::gui::trq("props.col.vis"), ea::gui::trq("props.col.name"),
+                                      ea::gui::trq("props.col.type"), ea::gui::trq("props.col.mult"),
+                                      ea::gui::trq("props.col.initial"), ea::gui::trq("props.col.static")}, page);
     m_attributesTable->setItemDelegateForColumn(AttrMultiplicity, new ea::gui::MultiplicityDelegate(m_attributesTable));
     m_attributesTable->setObjectName("attributesTable");
     m_attributesTable->setToolTip("Vis: + público, - privado, # protegido, ~ paquete · Mult.: 1, 0..1, *, 1..*");
@@ -260,7 +310,9 @@ QWidget* PropertiesWidget::buildOperationsTab() {
     bar->addStretch();
     layout->addWidget(m_operationButtons);
 
-    m_operationsTable = featureTable({"Vis", "Name", "Parameters", "Return", "Static", "Abstract"}, page);
+    m_operationsTable = featureTable({ea::gui::trq("props.col.vis"), ea::gui::trq("props.col.name"),
+                                      ea::gui::trq("props.col.params"), ea::gui::trq("props.col.return"),
+                                      ea::gui::trq("props.col.static"), ea::gui::trq("props.col.abstract")}, page);
     m_operationsTable->setObjectName("operationsTable");
     m_operationsTable->setToolTip("Parámetros: nombre: Tipo, out otro: Tipo = valor");
     layout->addWidget(m_operationsTable);
@@ -399,8 +451,15 @@ void PropertiesWidget::fillOperations(const ea::Element& elem) {
 }
 
 void PropertiesWidget::showTab(const QString& title) {
+    QString normalized = title;
+    if (title.compare("Element", Qt::CaseInsensitive) == 0) normalized = "Elemento";
+    else if (title.compare("Attributes", Qt::CaseInsensitive) == 0) normalized = "Atributos";
+    else if (title.compare("Operations", Qt::CaseInsensitive) == 0) normalized = "Operaciones";
+    else if (title.compare("Connectors", Qt::CaseInsensitive) == 0) normalized = "Relaciones";
+
     for (int i = 0; i < m_tabs->count(); ++i) {
-        if (m_tabs->tabText(i) == title) {
+        if (m_tabs->tabText(i).compare(normalized, Qt::CaseInsensitive) == 0 ||
+            m_tabs->tabText(i).compare(title, Qt::CaseInsensitive) == 0) {
             m_tabs->setCurrentIndex(i);
             return;
         }

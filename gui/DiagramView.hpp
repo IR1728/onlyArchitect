@@ -90,6 +90,11 @@ public:
     void renameSelection();
     void applyAutoLayout();
 
+    enum class AlignMode { Left, CenterH, Right, Top, CenterV, Bottom };
+    void duplicateSelection();
+    void alignSelection(AlignMode mode);
+    void distributeSelection(bool horizontal);
+
     // --- Undoable edits without dialogs; each one is a single undo step ---
     // Return the new ID, or 0 if nothing was created
     int addElement(ea::ObjectType type, const QString& name, const QPointF& topLeft,
@@ -121,6 +126,9 @@ public:
     // Writes the diagram as editable LaTeX/TikZ (real \node/\draw text); false if it cannot be written
     bool exportToTikzEditable(const QString& filePath);
     bool exportToMermaid(const QString& filePath);
+    QImage renderToImage(qreal scale = 2.0);
+    bool copyToClipboard();
+    bool exportToPdf(const QString& filePath);
     void exportToPng(const QString& filePath);
     void setShowCanvasTitle(bool show);
     bool showCanvasTitle() const { return m_showCanvasTitle; }

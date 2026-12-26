@@ -1,4 +1,5 @@
 #include "ea/validation/ConnectionRules.hpp"
+#include "ea/core/I18n.hpp"
 #include "ea/diagram/SequenceModel.hpp"
 #include <algorithm>
 #include <cctype>
@@ -355,6 +356,74 @@ RuleVerdict check_composite_end(const std::string& multiplicity) {
                                       "una parte pertenece a un solo compuesto a la vez.");
     }
     return RuleVerdict::ok();
+}
+
+std::vector<ConnectorSuggestion> suggest_connections(const Element& source, const Element& target,
+                                                     DiagramType diagramType,
+                                                     const ElementLookup& lookup) {
+    const ObjectType s = type_of(source);
+    const ObjectType t = type_of(target);
+    std::vector<ConnectorSuggestion> candidates;
+    auto push = [&](ConnectorType type, std::string st, std::string label, std::string hint, bool rec = false) {
+        candidates.push_back({type, std::move(st), std::move(label), std::move(hint), rec});
+    };
+
+    using ea::i18n::tr;
+    if (is_annotation(s) || is_annotation(t)) {
+        push(ConnectorType::NoteLink, "", tr("connectors.notelink_label"), tr("connectors.notelink_hint"), true);
+    } else if (diagramType == DiagramType::Sequence || diagramType == DiagramType::Communication) {
+        push(ConnectorType::Message, "", tr("connectors.message_label"), tr("connectors.message_hint"), true);
+    } else if (diagramType == DiagramType::Activity ||
+               (is_activity_node(s) && is_activity_node(t) && s != ObjectType::Unknown && t != ObjectType::Unknown &&
+                s != ObjectType::State && t != ObjectType::State)) {
+        push(ConnectorType::ControlFlow, "", tr("connectors.controlflow_label"), tr("connectors.controlflow_hint"), true);
+        push(ConnectorType::ObjectFlow, "", tr("connectors.objectflow_label"), tr("connectors.objectflow_hint"));
+    } else if (diagramType == DiagramType::Statechart ||
+               (is_state_vertex(s) && is_state_vertex(t) && s != ObjectType::Unknown && t != ObjectType::Unknown)) {
+        push(ConnectorType::Transition, "", tr("connectors.transition_label"), tr("connectors.transition_hint"), true);
+    } else if ((s == ObjectType::Actor && t == ObjectType::UseCase) || (s == ObjectType::UseCase && t == ObjectType::Actor)) {
+        push(ConnectorType::Association, "", tr("connectors.uc_assoc_label"), tr("connectors.uc_assoc_hint"), true);
+    } else if (s == ObjectType::UseCase && t == ObjectType::UseCase) {
+        push(ConnectorType::UseCaseLink, "include", tr("connectors.include_label"), tr("connectors.include_hint"), true);
+        push(ConnectorType::UseCaseLink, "extend", tr("connectors.extend_label"), tr("connectors.extend_hint"));
+        push(ConnectorType::Generalization, "", tr("connectors.uc_gen_label"), tr("connectors.uc_gen_hint"));
+    } else if (s == ObjectType::Actor && t == ObjectType::Actor) {
+        push(ConnectorType::Generalization, "", tr("connectors.actor_gen_label"), tr("connectors.actor_gen_hint"), true);
+    } else if (s == ObjectType::Package && t == ObjectType::Package) {
+        push(ConnectorType::PackageImport, "", tr("connectors.pkg_import_label"), tr("connectors.pkg_import_hint"), true);
+        push(ConnectorType::PackageMerge, "", tr("connectors.pkg_merge_label"), tr("connectors.pkg_merge_hint"));
+        push(ConnectorType::Dependency, "", tr("connectors.pkg_dep_label"), tr("connectors.pkg_dep_hint"));
+    } else if ((s == ObjectType::Class || s == ObjectType::Component) && t == ObjectType::Interface) {
+        push(ConnectorType::Realization, "", tr("connectors.iface_real_label"), tr("connectors.iface_real_hint"), true);
+        push(ConnectorType::Dependency, "", tr("connectors.iface_dep_label"), tr("connectors.iface_dep_hint"));
+    } else if (s == ObjectType::Interface && t == ObjectType::Interface) {
+        push(ConnectorType::Generalization, "", tr("connectors.iface_gen_label"), tr("connectors.iface_gen_hint"), true);
+        push(ConnectorType::Dependency, "", tr("connectors.pkg_dep_label"), tr("connectors.iface_ref_hint"));
+    } else if (s == ObjectType::Component && t == ObjectType::Component) {
+        push(ConnectorType::Dependency, "", tr("connectors.comp_dep_label"), tr("connectors.comp_dep_hint"), true);
+        push(ConnectorType::Assembly, "", tr("connectors.comp_asm_label"), tr("connectors.comp_asm_hint"));
+        push(ConnectorType::Association, "", tr("connectors.comp_assoc_label"), tr("connectors.comp_assoc_hint"));
+    } else if (is_one_of(s, {ObjectType::Node, ObjectType::Device, ObjectType::ExecutionEnvironment}) ||
+               is_one_of(t, {ObjectType::Node, ObjectType::Device, ObjectType::ExecutionEnvironment})) {
+        push(ConnectorType::Association, "", tr("connectors.dep_comm_label"), tr("connectors.dep_comm_hint"), true);
+        push(ConnectorType::Dependency, "", tr("connectors.dep_link_label"), tr("connectors.dep_link_hint"));
+    } else {
+        push(ConnectorType::Association, "", tr("connectors.cls_assoc_label"), tr("connectors.cls_assoc_hint"), true);
+        push(ConnectorType::Composition, "", tr("connectors.cls_comp_label"), tr("connectors.cls_comp_hint"));
+        push(ConnectorType::Aggregation, "", tr("connectors.cls_agg_label"), tr("connectors.cls_agg_hint"));
+        push(ConnectorType::Generalization, "", tr("connectors.cls_gen_label"), tr("connectors.cls_gen_hint"));
+        push(ConnectorType::Dependency, "", tr("connectors.cls_dep_label"), tr("connectors.cls_dep_hint"));
+        push(ConnectorType::Realization, "", tr("connectors.cls_real_label"), tr("connectors.cls_real_hint"));
+    }
+
+    std::vector<ConnectorSuggestion> valid;
+    valid.reserve(candidates.size());
+    for (auto& c : candidates) {
+        if (check_new_connection(c.type, source, target, lookup)) {
+            valid.push_back(std::move(c));
+        }
+    }
+    return valid;
 }
 
 } // namespace ea::validation
