@@ -109,6 +109,12 @@ jobs:
             --desktop-file AppDir/usr/share/applications/onlyarchitect.desktop \
             --icon-file AppDir/usr/share/icons/hicolor/scalable/apps/onlyarchitect.svg \
             --plugin qt
+          QT_WL_EGL="/usr/lib/x86_64-linux-gnu/qt6/plugins/wayland-graphics-integration-client/libqt-plugin-wayland-egl.so"
+          if [ -f "$QT_WL_EGL" ] && [ ! -f AppDir/usr/plugins/wayland-graphics-integration-client/libqt-plugin-wayland-egl.so ]; then
+            mkdir -p AppDir/usr/plugins/wayland-graphics-integration-client
+            cp "$QT_WL_EGL" AppDir/usr/plugins/wayland-graphics-integration-client/
+            ./linuxdeploy-x86_64.AppImage --appdir AppDir --deploy-deps-only AppDir/usr/plugins/wayland-graphics-integration-client/libqt-plugin-wayland-egl.so
+          fi
           # Custom AppRun ensures bundled mdbtools, eapx-writer, fonts, Qt plugins, and Wayland/XCB work on every Linux distro
           rm -f AppDir/AppRun
           cat > AppDir/AppRun <<'EOF'
@@ -136,6 +142,7 @@ jobs:
           # Verify critical bundled libraries & zero missing shared libraries across all binaries and Qt plugins
           test -f AppDir/usr/lib/libssl.so.3 || { echo "ERROR: Missing libssl.so.3" >&2; exit 1; }
           test -f AppDir/usr/lib/libcrypto.so.3 || { echo "ERROR: Missing libcrypto.so.3" >&2; exit 1; }
+          test -f AppDir/usr/plugins/wayland-graphics-integration-client/libqt-plugin-wayland-egl.so || { echo "ERROR: Missing Wayland EGL client plugin" >&2; exit 1; }
           LD_LIBRARY_PATH="$PWD/AppDir/usr/lib" AppDir/usr/bin/eapx-writer --version
           LD_LIBRARY_PATH="$PWD/AppDir/usr/lib" AppDir/usr/bin/eapx-writer --self-test
           LD_LIBRARY_PATH="$PWD/AppDir/usr/lib" AppDir/usr/bin/mdb-schema --version
@@ -294,6 +301,21 @@ jobs:
         shell: pwsh
         run: |
           & .\tools\eapx-writer\build.ps1 -OutDir (Join-Path $PWD "build\eapx-writer")
+          $outDir = Join-Path $PWD "build\eapx-writer"
+          $crtDirs = @()
+          if ($env:VCToolsRedistDir -and (Test-Path $env:VCToolsRedistDir)) {
+            $crtDirs += Get-ChildItem -Path (Join-Path $env:VCToolsRedistDir "x64") -Directory -Filter "Microsoft.VC*.CRT" -ErrorAction SilentlyContinue | Select-Object -ExpandProperty FullName
+          }
+          $crtDirs += "C:\Windows\System32"
+          foreach ($dll in @("vcruntime140.dll", "vcruntime140_1.dll")) {
+            $found = $null
+            foreach ($dir in $crtDirs) {
+              $cand = Join-Path $dir $dll
+              if (Test-Path $cand) { $found = $cand; break }
+            }
+            if (-not $found) { throw "Missing required MSVC runtime DLL: $dll" }
+            Copy-Item -Force $found (Join-Path $outDir $dll)
+          }
       - uses: msys2/setup-msys2@v2
         with:
           msystem: UCRT64
@@ -343,6 +365,7 @@ jobs:
         run: |
           mkdir -p pkg/onlyArchitect-windows-x64
           cp build/onlyarchitect.exe build/onlyarchitect-gui.exe build/onlyarchitect-server.exe build/eapx-writer/eapx-writer.exe pkg/onlyArchitect-windows-x64/
+          cp build/eapx-writer/vcruntime140.dll build/eapx-writer/vcruntime140_1.dll pkg/onlyArchitect-windows-x64/
           cp /ucrt64/bin/mdb-schema.exe /ucrt64/bin/mdb-tables.exe /ucrt64/bin/mdb-export.exe pkg/onlyArchitect-windows-x64/
           cp -r build/fonts pkg/onlyArchitect-windows-x64/
           cp -r build/i18n pkg/onlyArchitect-windows-x64/
@@ -387,7 +410,7 @@ jobs:
               "msimg32.dll","opengl32.dll","d3d9.dll","d3d11.dll","d3d12.dll","dxgi.dll","dwrite.dll",
               "d2d1.dll","dcomp.dll","uiautomationcore.dll","authz.dll","winhttp.dll","wininet.dll",
               "cfgmgr32.dll","powrprof.dll","psapi.dll","ntdll.dll","msvcrt.dll","ucrtbase.dll",
-              "vcruntime140.dll","vcruntime140_1.dll","msvcp140.dll","usp10.dll","mscms.dll",
+              "usp10.dll","mscms.dll",
               "cryptui.dll","wintrust.dll","cabinet.dll","msi.dll","normaliz.dll","oleacc.dll",
               "dbghelp.dll","pdh.dll","synchronization.dll","runtimeobject.dll","propsys.dll",
               "kernelbase.dll","gdiplus.dll","glu32.dll","avrt.dll","ksuser.dll","mfplat.dll",
