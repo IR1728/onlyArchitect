@@ -30,7 +30,7 @@
 #include <QVersionNumber>
 
 #ifndef ONLYARCHITECT_VERSION
-#define ONLYARCHITECT_VERSION "1.0.7"
+#define ONLYARCHITECT_VERSION "1.1.0"
 #endif
 
 namespace ea::gui {

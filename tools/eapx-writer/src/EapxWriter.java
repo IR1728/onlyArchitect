@@ -34,7 +34,7 @@ import java.util.Set;
  */
 public final class EapxWriter {
 
-    private static final String VERSION = "eapx-writer 1.0.8 (Jackcess 4.0.8)";
+    private static final String VERSION = "eapx-writer 1.1.0 (Jackcess 4.0.8)";
 
     public static void main(String[] args) {
         if (args.length == 1 && ("--version".equals(args[0]) || "-v".equals(args[0]))) {

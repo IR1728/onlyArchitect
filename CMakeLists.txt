@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(onlyArchitect VERSION 1.0.8 LANGUAGES CXX)
+project(onlyArchitect VERSION 1.1.0 LANGUAGES CXX)
 
 # Release builds pass -DONLYARCHITECT_VERSION=x.y.z; otherwise follow project(VERSION). Caching the
 # project version itself would freeze it in existing build dirs and the updater would offer the
@@ -320,6 +320,7 @@ if (WIN32)
 endif()
 add_custom_command(TARGET onlyarchitect-gui POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_directory ${ONLYARCHITECT_FONT_DIR} $<TARGET_FILE_DIR:onlyarchitect-gui>/fonts
+    COMMAND ${CMAKE_COMMAND} -E copy_directory ${ONLYARCHITECT_I18N_DIR} $<TARGET_FILE_DIR:onlyarchitect-gui>/i18n
 )
 
 # GUI Tests

@@ -32,6 +32,7 @@ jobs:
           mkdir -p dist/onlyarchitect-linux
           cp build/onlyarchitect build/onlyarchitect-gui build/onlyarchitect-server dist/onlyarchitect-linux/
           cp -r build/fonts dist/onlyarchitect-linux/
+          cp -r build/i18n dist/onlyarchitect-linux/
 
       - uses: actions/upload-artifact@v4
         with:
@@ -61,6 +62,7 @@ jobs:
           mkdir -p dist/onlyarchitect-macos
           cp build/onlyarchitect build/onlyarchitect-gui build/onlyarchitect-server dist/onlyarchitect-macos/
           cp -r build/fonts dist/onlyarchitect-macos/
+          cp -r build/i18n dist/onlyarchitect-macos/
 
       - uses: actions/upload-artifact@v4
         with:
@@ -103,6 +105,7 @@ jobs:
           mkdir -p dist/onlyarchitect-windows
           cp build/onlyarchitect.exe build/onlyarchitect-gui.exe build/onlyarchitect-server.exe dist/onlyarchitect-windows/
           cp -r build/fonts dist/onlyarchitect-windows/
+          cp -r build/i18n dist/onlyarchitect-windows/
           WINDEPLOYQT="$(command -v windeployqt6 || command -v windeployqt-qt6 || command -v /ucrt64/share/qt6/bin/windeployqt || true)"
           if [ -z "$WINDEPLOYQT" ]; then
             echo "ERROR: windeployqt not found" >&2
